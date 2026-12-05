@@ -1,0 +1,371 @@
+local _, A = ...
+local V = { tab="roster", query="", location="all", offset=0, pool={}, labels={} }
+A.View = V
+local unpack = unpack or table.unpack
+local sizes={tiny=10,small=12,body=13,head=15,title=20}
+local titles={roster="Characters",items="Items",recipes="Crafting",spells="Spells",talents="Talents",reputation="Reputation",lockouts="Lockouts"}
+local locations={all="All locations",bags="Bags",bank="Bank",gear="Equipped",mail="Mailbox",["account bank"]="Account bank"}
+
+local function api()
+    local p=DaylightUI and DaylightUI.API
+    if p and p.major==1 and (p.minor or 0)>=18 then return p end
+end
+local function forgePalette()
+    local m=ForeverForge and ForeverForge.Media
+    if m and m.Palette then
+        local ok,p=pcall(m.Palette,m,m.look)
+        if ok and type(p)=="table" then return p end
+    end
+end
+local function colors()
+    local p=api()
+    if p then return p.Colors() end
+    local f=forgePalette() or {}
+    return {TITLE=f.accent or {1,.82,.3},VALUE=f.textBright or {1,1,1},TEXT=f.text or {.86,.86,.84},
+        LABEL=f.textDim or {.74,.7,.6},OFF={.55,.55,.55},GOOD={.35,.9,.55},WARN={1,.68,.24}}
+end
+local function tint(text,key) text:SetTextColor(unpack(colors()[key] or colors().TEXT)) end
+local function skin(frame,window)
+    local p=api()
+    if p then p.Skin(frame,{window=window,bgAlpha=window and .96 or .55,noBevel=not window});return end
+    local m=ForeverForge and ForeverForge.Media
+    if window and m and m.CreatePanel then
+        m:CreatePanel(frame,"hud",nil,m.look)
+        local f=forgePalette() or {}
+        local bg=f.panelBottom or f.panel or {.04,.045,.055}
+        if m.SetPanelFillColor then m:SetPanelFillColor(frame,{bg[1],bg[2],bg[3],.97},true) end
+        -- Some Forge looks draw only the HUD trim. Keep an opaque reading
+        -- surface underneath the native artwork in those looks as well.
+        if not frame.altFill then
+            frame.altFill=frame:CreateTexture(nil,"BACKGROUND",nil,-8)
+            frame.altFill:SetPoint("TOPLEFT",2,-2);frame.altFill:SetPoint("BOTTOMRIGHT",-2,2)
+        end
+        frame.altFill:SetColorTexture(.035,.04,.05,.97)
+        return
+    end
+    if not frame.SetBackdrop then return end
+    local f=forgePalette() or {}
+    local bg=f.panel or {.055,.065,.08,.97}
+    local edge=f.divider or f.accent or {.45,.37,.2,1}
+    frame:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8",edgeFile="Interface\\Buttons\\WHITE8X8",edgeSize=1,
+        insets={left=1,right=1,top=1,bottom=1}})
+    frame:SetBackdropColor(bg[1],bg[2],bg[3],window and .96 or .7)
+    frame:SetBackdropBorderColor(edge[1],edge[2],edge[3],window and .9 or .3)
+end
+local function text(parent,size,key)
+    local p=api()
+    local f=p and p.Text(parent,size) or parent:CreateFontString(nil,"OVERLAY")
+    if not p then
+        local m=ForeverForge and ForeverForge.Media
+        local font=m and m.FontFor and m:FontFor("body") or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+        f:SetFont(font,sizes[size] or 13,"")
+    end
+    f:SetJustifyH("LEFT");tint(f,key or "TEXT")
+    V.labels[#V.labels+1]={font=f,key=key or "TEXT"}
+    return f
+end
+local function button(parent,label,width,fn)
+    local p=api()
+    local b=p and p.Button(parent,"",28) or CreateFrame("Button",nil,parent,"BackdropTemplate")
+    b:SetSize(width,28)
+    b.caption=text(b,"body","VALUE");b.caption:SetPoint("CENTER");b.caption:SetText(label)
+    if not p then
+        skin(b)
+        local over=b:CreateTexture(nil,"HIGHLIGHT");over:SetAllPoints();over:SetColorTexture(1,1,1,.08)
+    end
+    b:SetScript("OnClick",fn)
+    b.SetLabel=function(self,value) if self.caption then self.caption:SetText(value) else self:SetText(value) end end
+    return b
+end
+
+local function tip(owner,item)
+    GameTooltip:SetOwner(owner,"ANCHOR_RIGHT")
+    local ok
+    if type(item.link)=="string" then ok=pcall(GameTooltip.SetHyperlink,GameTooltip,item.link) end
+    if not ok and item.id and GameTooltip.SetItemByID then pcall(GameTooltip.SetItemByID,GameTooltip,item.id) end
+    GameTooltip:Show()
+end
+local function menu(owner,keys,values,current,pick)
+    local p=api()
+    if p then p.Menu(owner,keys,values,current,pick,230);return end
+    if MenuUtil and MenuUtil.CreateContextMenu then
+        MenuUtil.CreateContextMenu(owner,function(_,root)
+            for _,key in ipairs(keys) do
+                local value=key
+                root:CreateRadio(values[key],function() return current==value end,function() pick(value) end)
+            end
+        end)
+    end
+end
+
+function V:SelectCharacter(guid)
+    self.character=guid
+    self.offset=0;self.detail=nil
+    self:Refresh()
+end
+
+local function stat(self,label,value,kind)
+    local i=#self.stats+1
+    local line=self.statPool[i]
+    if not line then
+        line={label=text(self.detailPanel,"small","LABEL"),value=text(self.detailPanel,"body","VALUE")}
+        line.hit=CreateFrame("Frame",nil,self.detailPanel);line.hit:EnableMouse(true)
+        line.hit:SetAllPoints(line.value)
+        line.hit:SetScript("OnEnter",function(b)
+            GameTooltip:SetOwner(b,"ANCHOR_RIGHT");GameTooltip:AddLine(line.label:GetText())
+            GameTooltip:AddLine(line.value:GetText(),1,1,1,true);GameTooltip:Show()
+        end)
+        line.hit:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        self.statPool[i]=line
+    end
+    line.label:ClearAllPoints();line.label:SetPoint("TOPLEFT",16,-68-(i-1)*43)
+    line.label:SetText(label);line.label:Show()
+    line.value:ClearAllPoints();line.value:SetPoint("TOPLEFT",16,-85-(i-1)*43);line.value:SetWidth(self.detailPanel:GetWidth()-32)
+    line.value:SetText(value or "Not recorded");line.value:SetWordWrap(label=="Reagents");line.value:SetJustifyV("TOP");tint(line.value,kind or "VALUE");line.value:Show()
+    line.value:SetHeight(label=="Reagents" and 120 or 22)
+    line.hit:Show()
+    self.stats[i]=line
+end
+
+function V:Details(row)
+    self.detail=row;self.stats={}
+    for _,line in ipairs(self.statPool) do line.label:Hide();line.value:Hide();line.hit:Hide() end
+    for _,icon in ipairs(self.gearPool) do icon:Hide() end
+    self.browse:Hide();self.craft:Hide()
+    if not row then
+        self.detailTitle:SetText("Your account, at a glance")
+        self.detailSub:SetText("Choose a character or result")
+        stat(self,"Capture", "Each character records data while played.")
+        stat(self,"Bank & mailbox", "Visit once on each character to record them.")
+        stat(self,"Recipes", "Open each profession to save recipes.")
+        stat(self,"Freshness", "Every section shows when it was recorded.")
+        return
+    end
+    local c=row.character
+    self.detailTitle:SetText(row.title)
+    self.detailSub:SetText(c and c.name or "Shared storage")
+    if row.kind=="character" then
+        self.detailSub:SetText((c.faction or "Unknown faction").." · "..(c.spec or c.class or ""))
+        stat(self,"Gold",A.Money(c.money))
+        local r=c.rest
+        local rest=r and r.balance or c.restedObserved and ("%.1f%% of a level · last observed"):format(c.restedObserved.amount/c.restedObserved.maximum*100)
+        stat(self,"Rested XP",rest or "Not recorded")
+        stat(self,"Professions",c.professions~="" and c.professions or "None recorded")
+        stat(self,"Last seen",(c.zone or "Unknown location").." · "..A.Age(c.observedAt))
+        stat(self,"Bank / mailbox",A.Age(A.Inventory(c,"bank") and A.Inventory(c,"bank").at).." / "..A.Age(c.mail and c.mail.at))
+        self.browse:Show();self.craft:Show()
+        self.browse:SetScript("OnClick",function() self.tab="items";self.location="all";self.search:SetText("");self:SelectCharacter(c.guid) end)
+        self.craft:SetScript("OnClick",function() self.tab="recipes";self.search:SetText("");self:SelectCharacter(c.guid) end)
+        local gear=A.Inventory(c,"gear")
+        for i,item in ipairs(gear and gear.items or {}) do
+            local icon=self.gearPool[i]
+            if not icon then
+                icon=CreateFrame("Button",nil,self.detailPanel,"BackdropTemplate");icon:SetSize(33,33);skin(icon)
+                icon.texture=icon:CreateTexture(nil,"ARTWORK");icon.texture:SetPoint("TOPLEFT",2,-2);icon.texture:SetPoint("BOTTOMRIGHT",-2,2)
+                self.gearPool[i]=icon
+            end
+            icon:SetPoint("TOPLEFT",16+((i-1)%7)*37,-280-math.floor((i-1)/7)*34)
+            icon.texture:SetTexture(item.icon or 134400);icon.texture:SetTexCoord(.07,.93,.07,.93)
+            icon:SetScript("OnEnter",function(b) tip(b,item) end);icon:SetScript("OnLeave",function() GameTooltip:Hide() end)
+            icon:Show()
+        end
+    elseif row.kind=="item" then
+        local item=row.item
+        stat(self,"Location",row.place..(item.slot and (" · slot "..item.slot) or ""))
+        stat(self,"Stack",tostring(item.count or 1))
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+        if item.expires then stat(self,"Mail expires",item.expires>A.Now() and A.Duration(item.expires-A.Now()) or "Expired · last recorded contents","WARN") end
+        stat(self,"Item ID",tostring(item.id or "Unknown"))
+    elseif row.kind=="profession" then
+        stat(self,"Skill",tostring(row.skill.rank).." / "..tostring(row.skill.maximum))
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+        local snapshot=c.recipes and c.recipes[row.skill.line]
+        stat(self,"Learned recipes",snapshot and tostring(#snapshot.items).." recorded" or "Open this profession once to record recipes.")
+        self.craft:Show();self.craft:SetScript("OnClick",function()
+            self.tab="recipes";self.query=row.skill.name;self.search:SetText(self.query);self:SelectCharacter(c.guid)
+        end)
+    elseif row.kind=="recipe" then
+        stat(self,"Profession",row.snapshot.name)
+        stat(self,"Learned recipe",tostring(row.recipe.id))
+        stat(self,"Cooldown",row.recipe.cooldownAt and A.Duration(row.recipe.cooldownAt-A.Now()) or "No recorded cooldown")
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+        local lines={}
+        for _,slot in ipairs(row.recipe.reagents or {}) do
+            local options={}
+            for _,id in ipairs(slot.ids) do options[#options+1]=A.ItemName({id=id}) end
+            lines[#lines+1]=table.concat(options," / ").." ×"..slot.quantity
+        end
+        stat(self,"Reagents",#lines>0 and table.concat(lines,"\n") or "Not recorded")
+    elseif row.kind=="spell" then
+        stat(self,"Spellbook",row.spell.line)
+        if row.spell.rankText or row.spell.rank then stat(self,"Learned rank",row.spell.rankText or tostring(row.spell.rank)) end
+        if row.spell.passive then stat(self,"Type","Passive") end
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+    elseif row.kind=="talent" then
+        stat(self,"Talent tree",row.tree.name)
+        local talent=row.talent
+        stat(self,"Learned rank",tostring(talent.rank)..(talent.maxRank and " / "..talent.maxRank or ""))
+        stat(self,"Points in tree",tostring(row.tree.spent))
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+    elseif row.kind=="reputation" then
+        local f=row.faction
+        stat(self,"Standing",f.standing)
+        if f.value and f.low and f.high then stat(self,"Progress",(f.value-f.low).." / "..(f.high-f.low)) end
+        stat(self,"Recorded",A.Age(f.at or row.snapshot.at))
+    elseif row.kind=="lockout" then
+        stat(self,"Difficulty",row.lock.difficulty)
+        stat(self,"Progress",tostring(row.lock.done or "?").." / "..tostring(row.lock.bosses or "?").." bosses")
+        stat(self,"Resets",A.Duration(row.lock.resetAt-A.Now()))
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+    end
+end
+
+function V:PaintRows()
+    if not self.window then return end
+    for i,b in ipairs(self.pool) do
+        local row=self.rows and self.rows[self.offset+i]
+        if row then
+            b.row=row;b.title:SetText(row.title);b.sub:SetText(row.sub)
+            local item=row.item or row.recipe or row.spell or row.talent
+            local spellID=row.spell and row.spell.id or row.talent and row.talent.spellID
+            b.icon:SetTexture(item and item.icon or spellID and A.Read(C_Spell and C_Spell.GetSpellTexture,spellID) or "Interface\\Icons\\INV_Misc_GroupLooking")
+            b.icon:SetTexCoord(.07,.93,.07,.93)
+            local c=row.character
+            if row.kind=="character" and c then
+                local coords=CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[c.class]
+                if coords then b.icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES");b.icon:SetTexCoord(unpack(coords)) end
+                local p=api();local color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
+                if p and p.ClassColor then b.title:SetTextColor(p.ClassColor(c.class))
+                elseif color then b.title:SetTextColor(color.r,color.g,color.b) else tint(b.title,"VALUE") end
+                b.right:SetText(A.Money(c.money))
+            else tint(b.title,"VALUE");b.right:SetText(row.snapshot and A.Age(row.snapshot.at) or "") end
+            b:Show()
+        else b:Hide() end
+    end
+    local last=math.min(#self.rows,self.offset+#self.pool)
+    self.count:SetText(#self.rows==0 and "No matching records" or ((self.offset+1).."–"..last.." of "..#self.rows))
+    self.previous:SetEnabled(self.offset>0);self.next:SetEnabled(last<#self.rows)
+end
+
+function V:Refresh()
+    if not self.window or not self.window:IsShown() then return end
+    local rows,characters=A.Query(self.tab,self.query,self.character)
+    if self.tab=="items" and self.location~="all" then
+        local filtered={};for _,row in ipairs(rows) do if row.place==self.location then filtered[#filtered+1]=row end end;rows=filtered
+    end
+    self.rows=rows
+    if self.offset>=#rows then self.offset=0 end
+    local selected
+    local money=0
+    for _,c in ipairs(characters) do money=money+(c.money or 0);if c.guid==self.character then selected=c end end
+    self.summary:SetText(#characters.." recorded characters · "..A.Money(money))
+    self.filter:SetLabel(selected and selected.name or "All characters")
+    self.locationButton:SetLabel(locations[self.location]);self.locationButton:SetShown(self.tab=="items")
+    for key,b in pairs(self.tabs) do if b.Pick then b.Pick(key==self.tab) end end
+    self:PaintRows()
+    local key=A.RowKey(self.detail)
+    local selectedRow
+    if key then for _,row in ipairs(rows) do if A.RowKey(row)==key then selectedRow=row;break end end end
+    self:Details(selectedRow)
+    self.empty:SetShown(#rows==0)
+    self.empty:SetText(self.tab=="talents" and selected and selected.talents and selected.talents.spent==0 and "No talent points spent." or
+        (self.tab=="spells" or self.tab=="talents") and "No matching records. Each character records learned abilities when played." or
+        self.tab=="roster" and "No characters match this search." or
+        "No matching records yet.\nBanks and mailboxes are recorded when visited; recipes when their profession opens.")
+end
+
+function V:Create()
+    if self.window then return end
+    local p=api()
+    local f=CreateFrame("Frame","AltStewardWindow",UIParent,"BackdropTemplate")
+    self.window=f
+    f:SetSize(math.min(1080,UIParent:GetWidth()-50),650)
+    local position=A.db.options.position
+    if type(position)=="table" and type(position[1])=="string" and A.Number(position[2]) and A.Number(position[3]) then
+        f:SetPoint(position[1],UIParent,position[1],position[2],position[3])
+    else f:SetPoint("CENTER") end
+    f:SetFrameStrata("DIALOG");f:SetClampedToScreen(true);f:SetMovable(true);f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton");f:SetScript("OnDragStart",function(self) self:StartMoving() end)
+    f:SetScript("OnDragStop",function(self) self:StopMovingOrSizing();local point,_,_,x,y=self:GetPoint();A.db.options.position={point,x,y} end)
+    skin(f,true)
+    self.title=text(f,"title","TITLE");self.title:SetPoint("TOPLEFT",22,-20);self.title:SetText("Alt Steward")
+    self.summary=text(f,"small","LABEL");self.summary:SetPoint("TOPLEFT",23,-48)
+    local close=p and p.Close(f,function() f:Hide() end) or button(f,"×",28,function() f:Hide() end)
+    close:SetPoint("TOPRIGHT",-12,-12)
+    local x=22
+    self.tabs={}
+    local tabWidth=math.min(110,math.floor((f:GetWidth()-44-6*8)/7))
+    for _,key in ipairs({"roster","items","recipes","spells","talents","reputation","lockouts"}) do
+        local b=p and p.Tab(f,titles[key]) or button(f,titles[key],tabWidth,function() end)
+        b:SetSize(tabWidth,28);b:SetPoint("TOPLEFT",x,-79);x=x+tabWidth+8;self.tabs[key]=b
+        b:SetScript("OnClick",function() self.tab=key;self.offset=0;self.detail=nil;self:Refresh() end)
+    end
+    local input
+    local function searchChanged(value)
+        self.query=value;self.offset=0;self.detail=nil
+        self.searchGeneration=(self.searchGeneration or 0)+1
+        local token=self.searchGeneration
+        C_Timer.After(.12,function() if token==self.searchGeneration then self:Refresh() end end)
+    end
+    if p then input=p.Input(f,{search=true,hint="Search this tab…",onChange=searchChanged})
+    else
+        input=CreateFrame("EditBox",nil,f,"InputBoxTemplate");input:SetAutoFocus(false);input:SetHeight(28)
+        input:SetScript("OnTextChanged",function(b) searchChanged(b:GetText()) end)
+    end
+    input:SetPoint("TOPLEFT",24,-118);input:SetPoint("TOPRIGHT",-400,-118)
+    input:SetScript("OnEscapePressed",function(b) b:ClearFocus() end);self.search=input
+    self.filter=button(f,"All characters",180,function(b)
+        local keys,values={"all"},{all="All characters"}
+        for _,c in ipairs(A.Characters()) do keys[#keys+1]=c.guid;values[c.guid]=c.name end
+        menu(b,keys,values,self.character or "all",function(key) self:SelectCharacter(key~="all" and key or nil) end)
+    end);self.filter:SetPoint("TOPRIGHT",-202,-118)
+    self.locationButton=button(f,"All locations",175,function(b)
+        menu(b,{"all","bags","bank","gear","mail","account bank"},locations,self.location,function(key)
+            self.location=key;self.offset=0;self.detail=nil;self:Refresh() end)
+    end);self.locationButton:SetPoint("TOPRIGHT",-22,-118)
+    self.list=CreateFrame("Frame",nil,f);self.list:SetPoint("TOPLEFT",22,-164);self.list:SetPoint("BOTTOMRIGHT",-350,60)
+    self.list:EnableMouseWheel(true);self.list:SetScript("OnMouseWheel",function(_,delta)
+        self.offset=math.max(0,math.min(math.max(0,#self.rows-#self.pool),self.offset-delta*3));self:PaintRows() end)
+    for i=1,9 do
+        local b=CreateFrame("Button",nil,self.list,"BackdropTemplate");b:SetHeight(43)
+        b:SetPoint("TOPLEFT",0,-(i-1)*47);b:SetPoint("TOPRIGHT",0,-(i-1)*47);skin(b)
+        local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(1,1,1,.06)
+        b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(30,30);b.icon:SetPoint("LEFT",7,0)
+        b.title=text(b,"body","VALUE");b.title:SetPoint("TOPLEFT",46,-6);b.title:SetPoint("TOPRIGHT",-124,-6)
+        b.sub=text(b,"small","LABEL");b.sub:SetPoint("BOTTOMLEFT",46,5);b.sub:SetPoint("BOTTOMRIGHT",-8,5)
+        b.right=text(b,"small","LABEL");b.right:SetPoint("TOPRIGHT",-9,-7)
+        b:SetScript("OnClick",function(self) V:Details(self.row) end)
+        b:SetScript("OnEnter",function(self) if self.row and self.row.item then tip(self,self.row.item) end end)
+        b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        self.pool[i]=b
+    end
+    self.empty=text(self.list,"body","LABEL");self.empty:SetPoint("TOPLEFT",20,-35);self.empty:SetPoint("TOPRIGHT",-20,-35)
+    self.detailPanel=CreateFrame("Frame",nil,f,"BackdropTemplate");self.detailPanel:SetWidth(310)
+    self.detailPanel:SetPoint("TOPRIGHT",-22,-164);self.detailPanel:SetPoint("BOTTOMRIGHT",-22,60);skin(self.detailPanel)
+    self.detailTitle=text(self.detailPanel,"head","TITLE");self.detailTitle:SetPoint("TOPLEFT",16,-15);self.detailTitle:SetWidth(278)
+    self.detailSub=text(self.detailPanel,"small","LABEL");self.detailSub:SetPoint("TOPLEFT",16,-40);self.detailSub:SetWidth(278)
+    self.statPool,self.gearPool={},{}
+    self.browse=button(self.detailPanel,"Browse items",132,function() end);self.browse:SetPoint("BOTTOMLEFT",14,12)
+    self.craft=button(self.detailPanel,"Recipes",132,function() end);self.craft:SetPoint("BOTTOMRIGHT",-14,12)
+    self.previous=button(f,"‹ Previous",100,function() self.offset=math.max(0,self.offset-#self.pool);self:PaintRows() end)
+    self.previous:SetPoint("BOTTOMLEFT",22,20)
+    self.next=button(f,"Next ›",100,function() self.offset=math.min(math.max(0,#self.rows-1),self.offset+#self.pool);self:PaintRows() end)
+    self.next:SetPoint("LEFT",self.previous,"RIGHT",8,0)
+    self.count=text(f,"small","LABEL");self.count:SetPoint("LEFT",self.next,"RIGHT",16,0)
+    self.theme=text(f,"tiny","LABEL");self.theme:SetPoint("BOTTOMRIGHT",-24,25)
+    self.theme:SetText(p and "Daylight · Read-only account snapshots" or ForeverForge and "ForeverForge · Read-only account snapshots" or "Read-only account snapshots")
+    UISpecialFrames=UISpecialFrames or {};UISpecialFrames[#UISpecialFrames+1]="AltStewardWindow"
+    f:SetScript("OnShow",function() self:Refresh() end)
+    f:Hide()
+    if p and p.On then p.On("StyleChanged",function()
+        skin(f,true);skin(self.detailPanel)
+        for _,b in ipairs(self.pool) do skin(b) end
+        for _,entry in ipairs(self.labels) do tint(entry.font,entry.key) end
+        self:Refresh()
+    end,"AltSteward") end
+end
+
+function V:Toggle()
+    self:Create()
+    if self.window:IsShown() then self.window:Hide() else self.window:Show() end
+end

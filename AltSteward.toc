@@ -1,0 +1,18 @@
+## Interface: 16001
+## Title: Alt Steward
+## Notes: Search your characters, learned spells, talents, inventories, gear, recipes, reputations and lockouts.
+## Author: Baraius
+## Version: 0.2.0
+## OptionalDeps: DaylightUI, ForeverForge, ForeverForge_UI, ForeverRoster, ForeverRested_LDB
+## SavedVariables: AltStewardDB
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+
+Libs\LibStub.lua
+Libs\CallbackHandler-1.0.lua
+Libs\LibDataBroker-1.1.lua
+Model.lua
+Spells.lua
+Talents.lua
+Capture.lua
+View.lua
+Core.lua
