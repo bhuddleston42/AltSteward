@@ -258,7 +258,7 @@ function V:PaintRows()
             end
             if row.kind=="character" and c then
                 local label=row.guildKey:match("^guild:") and "<"..row.guildLabel..">" or row.guildLabel
-                b.title:SetText(row.title.."  |ffb8b8b8"..label.."|r")
+                b.title:SetText(row.title.."  |cffb8b8b8"..label.."|r")
                 local p=api();local color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
                 if p and p.ClassColor then b.title:SetTextColor(p.ClassColor(c.class))
                 elseif color then b.title:SetTextColor(color.r,color.g,color.b) else tint(b.title,"VALUE") end
