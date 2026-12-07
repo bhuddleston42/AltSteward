@@ -40,6 +40,14 @@ Rested Ledger is optional and supplies its Well Rested calculation when installe
 
 For **WoW: Forever**. This first public version focuses on search and inspection; guild storage, auction tracking and shopping lists are outside its current scope.
 
+## Put it on your bar
+
+A broker is a small icon or live readout from an addon. Choose **Alt Steward** to open your character roster.
+
+- **Ellesmere UI** — In Data Bars, add a **Broker Plugin** block and choose the source.
+- **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.
+- **Standalone bars** — Try the new [Broker Warden](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
+
 ## Support
 
 Report reproducible problems through this repository's Issues tab. Include the addon version, client version and relevant error text.
