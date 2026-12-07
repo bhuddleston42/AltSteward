@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+- See guilds on the Characters tab, search by guild or rank, and filter for guildmates or unguilded alts. Character details show the rank and observation age.
+
+## 0.5.0
+
+- See last-known bags and bank counts alongside separate inbox observations on standard and Daylight item tooltips. Hold Shift for location counts and ages, or toggle the display in Alt Steward.
+
+## 0.3.0
+
+- View equipped bag names, capacities, empty slots and observation times in the Bags tab or with `/as bags`.
+- Share compatible alts’ recorded bag capacities with Bag Steward for named upgrade advice.
+- Keep overlapping Alt Steward and Bag Steward windows and their controls together when switching focus.
+
 ## 0.2.0 — 2026-12-04
 
 - Initial public package of Alt Steward.

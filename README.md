@@ -2,7 +2,29 @@
 
 Alt Steward keeps dated snapshots of your characters so you can find an item or inspect an alt without logging through the whole roster.
 
+## Guild membership
+
+Open **Characters** and choose **All guilds** to filter by guild, **Unguilded** or **Guild not recorded**. Search by guild name or rank. Select a character to see the last observed rank and how old the observation is. Each character records their own membership when played. Older records stay separate from confirmed unguilded characters.
+
+## Item tooltip counts
+
+**Last known** shows what was observed in bags and banks, including the shared account bank once. **Mail** is a separate count of unexpired attachments from fully observed inboxes. Outgoing drafts, mail in transit, equipped gear and auctions do not enter the inventory total. Observations can be from different times.
+
+Hold **Shift** for each character’s bags, bank, mailbox and observation ages. **Live** uses your current bags. **?** means no observation and **0** means an observed location had none. Open a bank or mailbox to refresh its snapshot. Alt Steward uses the newest matching observation for each character and location, including Daylight snapshots, and skips hidden characters.
+
+Counts start enabled. Click **Tooltip counts** in Alt Steward or use `/as counts off` and `/as counts on` (`/altstew` also works). To show only Alt Steward's inventory count, leave prices and inventory collection enabled and change just these display settings.
+
+- In **TSM → Settings → Tooltip Settings → Inventory**, turn off **Full inventory** and **Simple inventory**.
+- In **Daylight → Bags → Bank and alts**, turn off **Item counts on tooltips**.
+
+## Search and browse
+
 - Search bags, bank slots, mailbox attachments and equipped items across recorded characters.
+- To clean up an old roster entry, select the character under **Characters**, click **Hide character**, and confirm the name. Hidden characters are excluded from account totals, searches and alt upgrade suggestions. **Restore character…** brings them back.
+- Open **/as bags** to see each character’s equipped bag names, capacities and empty bag slots. Older Daylight snapshots can supply sizes before the character is played again. Bag Steward can use these records to recommend a spare bag for a particular alt.
+- After Mail Steward successfully sends a recommended bag, other characters see that slot as covered. A recorded upgrade clears the reservation. Unclaimed deliveries age out after 30 days.
+- Bag Steward and Mail Steward can also use recorded equipment to offer an upgrade directly to a named alt. Comparisons use the actual item links and recipient slots, including both rings, both trinkets, weapons and off-hands. A character's single visible Pawn scale can score tradeoffs. Without a scale, a recommendation requires a usable empty slot or an improvement in relevant stats with no measured stat loss. A lost proc, set bonus, unverified requirement or missing item data can withhold a recommendation.
+- The first visit on this build records known weapon proficiencies and empty gear slots. Older snapshots still support occupied-slot comparisons. Confirmed deliveries reserve the recipient's slot until the item is observed equipped or the mail expires.
 - Inspect equipment, gold, rested XP, professions, learned recipes and ingredients.
 - Search learned spell ranks and committed active-build talents.
 - View recorded reputation and instance lockouts.

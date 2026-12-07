@@ -72,3 +72,29 @@ A.View.window=nil;A.View.labels={};A.View.pool={};A.View.detail=nil;A.View.query
 check(calls.skin>0,"native Daylight skin API used");check(calls.style,"native style-change subscription")
 calls.style();check(A.View.window:IsShown(),"style update preserves window visibility")
 eq(A.View.filter.caption:GetText(),"Examplemage Kal","native custom buttons retain caption")
+
+local stale="Player-1-two"
+ForeverRosterDB[stale].faction="Alliance"
+local v=A.View
+v.tab="roster";v.query="";v:SelectCharacter(stale);v:Details(v.rows[1])
+check(v.hideCharacter:IsShown() and #A.MailRecipients()==1,"offline character can be hidden")
+local popup
+StaticPopupDialogs={}
+StaticPopup_Show=function(key,name,_,guid) popup={key=key,name=name,guid=guid} end
+v.hideCharacter.scripts.OnClick()
+check(popup.guid==stale and popup.name:find(ForeverRosterDB[stale].name,1,true) and #A.Characters()==2,"confirm exact identity before hiding")
+StaticPopupDialogs[popup.key].OnAccept(nil,popup.guid)
+A.Init()
+eq(#A.Characters(),1,"import stays hidden across startup")
+eq(#A.Query("roster","",stale),0,"hidden record excluded from search")
+eq(#A.MailRecipients(),0,"hidden record excluded from upgrade recipients")
+check(v.character==nil and v.detail==nil and v.restoreCharacter:IsShown(),"view clears hidden character and offers restore")
+eq(A.Characters()[1].guid,Mock.guid,"similarly named character remains")
+check(not A.SetCharacterHidden(Mock.guid,true),"current character protected")
+local restored
+DaylightUI.API.Menu=function(_,keys,labels,_,pick)
+    check(#keys==1 and labels[stale]:find(ForeverRosterDB[stale].name,1,true),"restore menu identifies hidden record")
+    restored=keys[1];pick(restored)
+end
+v.restoreCharacter.scripts.OnClick(v.restoreCharacter)
+check(restored==stale and #A.Characters()==2 and #A.MailRecipients()==1 and not v.restoreCharacter:IsShown(),"restore re-enables the same identity")

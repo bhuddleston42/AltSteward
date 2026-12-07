@@ -3,7 +3,7 @@ local V = { tab="roster", query="", location="all", offset=0, pool={}, labels={}
 A.View = V
 local unpack = unpack or table.unpack
 local sizes={tiny=10,small=12,body=13,head=15,title=20}
-local titles={roster="Characters",items="Items",recipes="Crafting",spells="Spells",talents="Talents",reputation="Reputation",lockouts="Lockouts"}
+local titles={roster="Characters",bags="Bags",items="Items",recipes="Crafting",spells="Spells",talents="Talents",reputation="Reputation",lockouts="Lockouts"}
 local locations={all="All locations",bags="Bags",bank="Bank",gear="Equipped",mail="Mailbox",["account bank"]="Account bank"}
 
 local function api()
@@ -118,11 +118,12 @@ local function stat(self,label,value,kind)
         line.hit:SetScript("OnLeave",function() GameTooltip:Hide() end)
         self.statPool[i]=line
     end
-    line.label:ClearAllPoints();line.label:SetPoint("TOPLEFT",16,-68-(i-1)*43)
+    local step=self.detail and self.detail.kind=="character" and 35 or 43
+    line.label:ClearAllPoints();line.label:SetPoint("TOPLEFT",16,-68-(i-1)*step)
     line.label:SetText(label);line.label:Show()
-    line.value:ClearAllPoints();line.value:SetPoint("TOPLEFT",16,-85-(i-1)*43);line.value:SetWidth(self.detailPanel:GetWidth()-32)
+    line.value:ClearAllPoints();line.value:SetPoint("TOPLEFT",16,-85-(i-1)*step);line.value:SetWidth(self.detailPanel:GetWidth()-32)
     line.value:SetText(value or "Not recorded");line.value:SetWordWrap(label=="Reagents");line.value:SetJustifyV("TOP");tint(line.value,kind or "VALUE");line.value:Show()
-    line.value:SetHeight(label=="Reagents" and 120 or 22)
+    line.value:SetHeight(label=="Reagents" and 120 or (step==35 and 18 or 22))
     line.hit:Show()
     self.stats[i]=line
 end
@@ -131,7 +132,8 @@ function V:Details(row)
     self.detail=row;self.stats={}
     for _,line in ipairs(self.statPool) do line.label:Hide();line.value:Hide();line.hit:Hide() end
     for _,icon in ipairs(self.gearPool) do icon:Hide() end
-    self.browse:Hide();self.craft:Hide()
+    self.browse:Hide();self.craft:Hide();self.hideCharacter:Hide()
+    self.detailTitle:SetWidth(278)
     if not row then
         self.detailTitle:SetText("Your account, at a glance")
         self.detailSub:SetText("Choose a character or result")
@@ -145,7 +147,14 @@ function V:Details(row)
     self.detailTitle:SetText(row.title)
     self.detailSub:SetText(c and c.name or "Shared storage")
     if row.kind=="character" then
+        if c.guid~=A.Read(UnitGUID,"player") then
+            self.detailTitle:SetWidth(175)
+            self.hideCharacter:Show()
+        end
         self.detailSub:SetText((c.faction or "Unknown faction").." · "..(c.spec or c.class or ""))
+        local key,name,rank,at=A.GuildInfo(c)
+        local guildValue=key=="unknown" and "Not recorded" or key=="unguilded" and name or name.." · "..(rank or "Rank unknown")
+        stat(self,at and "Guild · "..A.Age(at) or "Guild",guildValue)
         stat(self,"Gold",A.Money(c.money))
         local r=c.rest
         local rest=r and r.balance or c.restedObserved and ("%.1f%% of a level · last observed"):format(c.restedObserved.amount/c.restedObserved.maximum*100)
@@ -169,6 +178,13 @@ function V:Details(row)
             icon:SetScript("OnEnter",function(b) tip(b,item) end);icon:SetScript("OnLeave",function() GameTooltip:Hide() end)
             icon:Show()
         end
+    elseif row.kind=="bag" then
+        local bag=row.item
+        stat(self,"Bag type",row.usage)
+        stat(self,"Capacity",bag.size==0 and "Empty" or bag.size.." slots")
+        if bag.slot>0 and not row.snapshot.provider then stat(self,"Equipped slot",tostring(bag.slot)) end
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+        if row.snapshot.provider then stat(self,"Source",row.snapshot.provider.." · sizes only") end
     elseif row.kind=="item" then
         local item=row.item
         stat(self,"Location",row.place..(item.slot and (" · slot "..item.slot) or ""))
@@ -228,12 +244,21 @@ function V:PaintRows()
             b.row=row;b.title:SetText(row.title);b.sub:SetText(row.sub)
             local item=row.item or row.recipe or row.spell or row.talent
             local spellID=row.spell and row.spell.id or row.talent and row.talent.spellID
-            b.icon:SetTexture(item and item.icon or spellID and A.Read(C_Spell and C_Spell.GetSpellTexture,spellID) or "Interface\\Icons\\INV_Misc_GroupLooking")
+            local texture=item and item.icon or spellID and A.Read(C_Spell and C_Spell.GetSpellTexture,spellID)
+            if row.kind=="bag" and not texture then
+                texture=item.size==0 and "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag"
+                    or item.id and A.Read(C_Item and C_Item.GetItemIconByID,item.id)
+            end
+            b.icon:SetTexture(texture or "Interface\\Icons\\INV_Misc_GroupLooking")
             b.icon:SetTexCoord(.07,.93,.07,.93)
             local c=row.character
-            if row.kind=="character" and c then
+            if c and (row.kind=="character" or (row.kind=="bag" and not texture)) then
                 local coords=CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[c.class]
                 if coords then b.icon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES");b.icon:SetTexCoord(unpack(coords)) end
+            end
+            if row.kind=="character" and c then
+                local label=row.guildKey:match("^guild:") and "<"..row.guildLabel..">" or row.guildLabel
+                b.title:SetText(row.title.."  |ffb8b8b8"..label.."|r")
                 local p=api();local color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
                 if p and p.ClassColor then b.title:SetTextColor(p.ClassColor(c.class))
                 elseif color then b.title:SetTextColor(color.r,color.g,color.b) else tint(b.title,"VALUE") end
@@ -250,6 +275,20 @@ end
 function V:Refresh()
     if not self.window or not self.window:IsShown() then return end
     local rows,characters=A.Query(self.tab,self.query,self.character)
+    self.guildButton:SetShown(self.tab=="roster")
+    if self.tab=="roster" then
+        local keys,labels=A.GuildOptions(characters)
+        self.guildKeys,self.guildLabels=keys,labels
+        if not labels[self.guild] then self.guild="all" end
+        self.guildButton:SetLabel(labels[self.guild])
+        if self.guild~="all" then
+            local filtered={}
+            for _,row in ipairs(rows) do
+                if row.guildKey==self.guild then filtered[#filtered+1]=row end
+            end
+            rows=filtered
+        end
+    end
     if self.tab=="items" and self.location~="all" then
         local filtered={};for _,row in ipairs(rows) do if row.place==self.location then filtered[#filtered+1]=row end end;rows=filtered
     end
@@ -261,6 +300,7 @@ function V:Refresh()
     self.summary:SetText(#characters.." recorded characters · "..A.Money(money))
     self.filter:SetLabel(selected and selected.name or "All characters")
     self.locationButton:SetLabel(locations[self.location]);self.locationButton:SetShown(self.tab=="items")
+    self.restoreCharacter:SetShown(self.tab=="roster" and next(A.db.hiddenCharacters)~=nil)
     for key,b in pairs(self.tabs) do if b.Pick then b.Pick(key==self.tab) end end
     self:PaintRows()
     local key=A.RowKey(self.detail)
@@ -270,8 +310,29 @@ function V:Refresh()
     self.empty:SetShown(#rows==0)
     self.empty:SetText(self.tab=="talents" and selected and selected.talents and selected.talents.spent==0 and "No talent points spent." or
         (self.tab=="spells" or self.tab=="talents") and "No matching records. Each character records learned abilities when played." or
+        self.tab=="bags" and "No matching bags. Equipped bags are recorded when each character is played." or
         self.tab=="roster" and "No characters match this search." or
         "No matching records yet.\nBanks and mailboxes are recorded when visited; recipes when their profession opens.")
+end
+
+function V:SetWindowFocus(front)
+    local f=self.window
+    if not f or not f:IsShown() then return end
+    -- Bag Steward windows occupy HIGH. Separate strata keep every nested
+    -- button, font and Daylight shell on the same side of the other window.
+    local strata=front and "DIALOG" or "MEDIUM"
+    if f:GetFrameStrata()~=strata then f:SetFrameStrata(strata) end
+end
+
+local function focusMouseWindow()
+    local foci=GetMouseFoci and GetMouseFoci()
+    local hit=foci and foci[1] or (GetMouseFocus and GetMouseFocus())
+    while hit and hit~=UIParent do
+        if hit.IsForbidden and hit:IsForbidden() then return end
+        if hit==V.window then V:SetWindowFocus(true);return end
+        if hit.bagStewardWindow==true then V:SetWindowFocus(false);return end
+        hit=hit.GetParent and hit:GetParent()
+    end
 end
 
 function V:Create()
@@ -284,7 +345,7 @@ function V:Create()
     if type(position)=="table" and type(position[1])=="string" and A.Number(position[2]) and A.Number(position[3]) then
         f:SetPoint(position[1],UIParent,position[1],position[2],position[3])
     else f:SetPoint("CENTER") end
-    f:SetFrameStrata("DIALOG");f:SetClampedToScreen(true);f:SetMovable(true);f:EnableMouse(true)
+    f:SetFrameStrata("DIALOG");f:SetToplevel(true);f:SetClampedToScreen(true);f:SetMovable(true);f:EnableMouse(true)
     f:RegisterForDrag("LeftButton");f:SetScript("OnDragStart",function(self) self:StartMoving() end)
     f:SetScript("OnDragStop",function(self) self:StopMovingOrSizing();local point,_,_,x,y=self:GetPoint();A.db.options.position={point,x,y} end)
     skin(f,true)
@@ -292,10 +353,14 @@ function V:Create()
     self.summary=text(f,"small","LABEL");self.summary:SetPoint("TOPLEFT",23,-48)
     local close=p and p.Close(f,function() f:Hide() end) or button(f,"×",28,function() f:Hide() end)
     close:SetPoint("TOPRIGHT",-12,-12)
+    self.countToggle=button(f,A.CountsEnabled() and "Tooltip counts on" or "Tooltip counts off",150,function()
+        A.SetCounts(not A.CountsEnabled())
+    end)
+    self.countToggle:SetPoint("TOPRIGHT",-54,-16)
     local x=22
     self.tabs={}
-    local tabWidth=math.min(110,math.floor((f:GetWidth()-44-6*8)/7))
-    for _,key in ipairs({"roster","items","recipes","spells","talents","reputation","lockouts"}) do
+    local tabWidth=math.min(110,math.floor((f:GetWidth()-44-7*8)/8))
+    for _,key in ipairs({"roster","bags","items","recipes","spells","talents","reputation","lockouts"}) do
         local b=p and p.Tab(f,titles[key]) or button(f,titles[key],tabWidth,function() end)
         b:SetSize(tabWidth,28);b:SetPoint("TOPLEFT",x,-79);x=x+tabWidth+8;self.tabs[key]=b
         b:SetScript("OnClick",function() self.tab=key;self.offset=0;self.detail=nil;self:Refresh() end)
@@ -323,6 +388,30 @@ function V:Create()
         menu(b,{"all","bags","bank","gear","mail","account bank"},locations,self.location,function(key)
             self.location=key;self.offset=0;self.detail=nil;self:Refresh() end)
     end);self.locationButton:SetPoint("TOPRIGHT",-22,-118)
+    self.restoreCharacter=button(f,"Restore character…",175,function(owner)
+        local keys,values,counts={},{},{}
+        for guid,label in pairs(A.db.hiddenCharacters) do
+            keys[#keys+1]=guid;values[guid]=label;counts[label]=(counts[label] or 0)+1
+        end
+        table.sort(keys,function(a,b)
+            if values[a]==values[b] then return a<b end
+            return values[a]<values[b]
+        end)
+        for _,guid in ipairs(keys) do
+            if counts[values[guid]]>1 then
+                values[guid]=values[guid].." · "..guid
+            end
+        end
+        menu(owner,keys,values,nil,function(guid) A.SetCharacterHidden(guid,false) end)
+    end);self.restoreCharacter:SetPoint("TOPRIGHT",-214,-16)
+    self.guildButton=button(f,"All guilds",175,function(owner)
+        menu(owner,self.guildKeys,self.guildLabels,self.guild,function(key)
+            self.guild=key;self.offset=0;self.detail=nil;self:Refresh()
+        end)
+    end)
+    self.guildButton:SetPoint("TOPRIGHT",-22,-118)
+    self.guildButton.caption:SetWidth(163);self.guildButton.caption:SetJustifyH("CENTER")
+    self.guildButton.caption:SetWordWrap(false)
     self.list=CreateFrame("Frame",nil,f);self.list:SetPoint("TOPLEFT",22,-164);self.list:SetPoint("BOTTOMRIGHT",-350,60)
     self.list:EnableMouseWheel(true);self.list:SetScript("OnMouseWheel",function(_,delta)
         self.offset=math.max(0,math.min(math.max(0,#self.rows-#self.pool),self.offset-delta*3));self:PaintRows() end)
@@ -331,11 +420,14 @@ function V:Create()
         b:SetPoint("TOPLEFT",0,-(i-1)*47);b:SetPoint("TOPRIGHT",0,-(i-1)*47);skin(b)
         local hover=b:CreateTexture(nil,"HIGHLIGHT");hover:SetAllPoints();hover:SetColorTexture(1,1,1,.06)
         b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetSize(30,30);b.icon:SetPoint("LEFT",7,0)
-        b.title=text(b,"body","VALUE");b.title:SetPoint("TOPLEFT",46,-6);b.title:SetPoint("TOPRIGHT",-124,-6)
+        b.title=text(b,"body","VALUE");b.title:SetPoint("TOPLEFT",46,-6);b.title:SetPoint("TOPRIGHT",-124,-6);b.title:SetWordWrap(false)
         b.sub=text(b,"small","LABEL");b.sub:SetPoint("BOTTOMLEFT",46,5);b.sub:SetPoint("BOTTOMRIGHT",-8,5)
         b.right=text(b,"small","LABEL");b.right:SetPoint("TOPRIGHT",-9,-7)
         b:SetScript("OnClick",function(self) V:Details(self.row) end)
-        b:SetScript("OnEnter",function(self) if self.row and self.row.item then tip(self,self.row.item) end end)
+        b:SetScript("OnEnter",function(self)
+            local item=self.row and self.row.item
+            if item and (item.id or item.link) then tip(self,item) end
+        end)
         b:SetScript("OnLeave",function() GameTooltip:Hide() end)
         self.pool[i]=b
     end
@@ -344,6 +436,18 @@ function V:Create()
     self.detailPanel:SetPoint("TOPRIGHT",-22,-164);self.detailPanel:SetPoint("BOTTOMRIGHT",-22,60);skin(self.detailPanel)
     self.detailTitle=text(self.detailPanel,"head","TITLE");self.detailTitle:SetPoint("TOPLEFT",16,-15);self.detailTitle:SetWidth(278)
     self.detailSub=text(self.detailPanel,"small","LABEL");self.detailSub:SetPoint("TOPLEFT",16,-40);self.detailSub:SetWidth(278)
+    self.hideCharacter=button(self.detailPanel,"Hide character",105,function()
+        local c=self.detail and self.detail.character
+        if not c or self.detail.kind~="character" then return end
+        local key="ALTSTEWARD_HIDE_CHARACTER"
+        StaticPopupDialogs[key]=StaticPopupDialogs[key] or {
+            text="Hide %s from Alt Steward and alt upgrade suggestions? You can restore this character from the Characters tab.",
+            button1="Hide character",button2=CANCEL or "Cancel",timeout=0,whileDead=true,hideOnEscape=true,
+            OnAccept=function(_,guid) A.SetCharacterHidden(guid,true) end,
+        }
+        StaticPopup_Show(key,c.name.." (level "..(c.level or "?").." "..(c.class or "?")..")",nil,c.guid)
+    end)
+    self.hideCharacter:SetPoint("TOPRIGHT",-12,-9)
     self.statPool,self.gearPool={},{}
     self.browse=button(self.detailPanel,"Browse items",132,function() end);self.browse:SetPoint("BOTTOMLEFT",14,12)
     self.craft=button(self.detailPanel,"Recipes",132,function() end);self.craft:SetPoint("BOTTOMRIGHT",-14,12)
@@ -355,7 +459,13 @@ function V:Create()
     self.theme=text(f,"tiny","LABEL");self.theme:SetPoint("BOTTOMRIGHT",-24,25)
     self.theme:SetText(p and "Daylight · Read-only account snapshots" or ForeverForge and "ForeverForge · Read-only account snapshots" or "Read-only account snapshots")
     UISpecialFrames=UISpecialFrames or {};UISpecialFrames[#UISpecialFrames+1]="AltStewardWindow"
-    f:SetScript("OnShow",function() self:Refresh() end)
+    f:SetScript("OnEvent",focusMouseWindow)
+    f:SetScript("OnShow",function()
+        f:RegisterEvent("GLOBAL_MOUSE_DOWN")
+        self:SetWindowFocus(true)
+        self:Refresh()
+    end)
+    f:SetScript("OnHide",function() f:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
     f:Hide()
     if p and p.On then p.On("StyleChanged",function()
         skin(f,true);skin(self.detailPanel)
@@ -363,6 +473,17 @@ function V:Create()
         for _,entry in ipairs(self.labels) do tint(entry.font,entry.key) end
         self:Refresh()
     end,"AltSteward") end
+end
+
+function V:Open()
+    self:Create()
+    if self.window:IsShown() then
+        self:SetWindowFocus(true)
+        self.window:Raise()
+        self:Refresh()
+    else
+        self.window:Show()
+    end
 end
 
 function V:Toggle()

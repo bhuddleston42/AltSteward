@@ -1,5 +1,5 @@
 local _, A = ...
-A.VERSION = "0.2.0"
+A.VERSION = "0.6.0"
 
 function A.Number(value)
     if issecretvalue and issecretvalue(value) then return end
@@ -13,6 +13,17 @@ function A.Read(fn, ...)
 end
 
 function A.Now() return A.Read(GetServerTime) or time() end
+function A.CurrentRuleset()
+    if not A.Read(RegionalUniqueNamesEnabled) then return end
+    local rules = Enum and Enum.GameRule
+    local active = C_GameRules and C_GameRules.IsGameRuleActive
+    if not (active and rules and rules.PvPRuleset and rules.RPRuleset) then return end
+    local pvp, rp = A.Read(active, rules.PvPRuleset), A.Read(active, rules.RPRuleset)
+    if type(pvp) ~= "boolean" or type(rp) ~= "boolean" then return end
+    if rules.HardcoreRuleset and A.Read(active, rules.HardcoreRuleset) then return "Hardcore" end
+    if pvp then return rp and "RPvP" or "PvP" end
+    return rp and "RP" or "PvE"
+end
 function A.Duration(seconds)
     if not A.Number(seconds) then return "Unknown" end
     if seconds <= 0 then return "Ready" end
@@ -32,6 +43,7 @@ function A.Init()
     local db = AltStewardDB
     db.version = 1
     db.characters = type(db.characters) == "table" and db.characters or {}
+    db.hiddenCharacters = type(db.hiddenCharacters) == "table" and db.hiddenCharacters or {}
     db.options = type(db.options) == "table" and db.options or {}
     A.db = db
 end
@@ -72,7 +84,17 @@ function A.Characters()
         local guid = type(record) == "table" and record.guid
         local inv = type(record) == "table" and record.inventory
         if rows[guid] and type(inv) == "table" then
-            rows[guid].daylightInventory = inv
+            -- A renamed character can have multiple Daylight records. Each
+            -- storage location has its own observation time.
+            local latest = rows[guid].daylightInventory or {}
+            if type(inv.bags)=="table" and #inv.bags>0 and A.Number(inv.time) and inv.time>(latest.time or 0) then
+                latest.bags,latest.time = inv.bags,inv.time
+            end
+            if type(inv.bank)=="table" and #inv.bank>0 and A.Number(inv.bankTime) and inv.bankTime>(latest.bankTime or 0) then
+                latest.bank,latest.bankTime = inv.bank,inv.bankTime
+            end
+            rows[guid].daylightInventory = latest
+            rows[guid].ruleset = rows[guid].ruleset or record.ruleset
             if not A.Number(rows[guid].money) and A.Number(inv.money) then rows[guid].money = inv.money end
         end
     end
@@ -82,11 +104,35 @@ function A.Characters()
     end
     local out = {}
     for guid, record in pairs(rows) do
-        record.guid, record.name = guid, record.name or "Unknown character"
-        out[#out + 1] = record
+        if not A.db.hiddenCharacters[guid] then
+            record.guid, record.name = guid, record.name or "Unknown character"
+            out[#out + 1] = record
+        end
     end
     table.sort(out, function(a,b) if a.name == b.name then return a.guid < b.guid end return a.name < b.name end)
     return out
+end
+
+function A.SetCharacterHidden(guid, hidden)
+    if type(guid)~="string" or not A.db then return false end
+    local records=A.db.hiddenCharacters
+    if hidden then
+        local current=A.Read(UnitGUID,"player")
+        if not current or guid==current or records[guid] then return false end
+        local record
+        for _,c in ipairs(A.Characters()) do if c.guid==guid then record=c;break end end
+        if not record then return false end
+        local realm=record.realm
+        records[guid]=record.name.." · "..(record.class or "?")..(realm and realm~="" and " · "..realm or "")
+    else
+        if not records[guid] then return false end
+        records[guid]=nil
+    end
+    if A.InvalidateCounts then A.InvalidateCounts() end
+    if BagSteward and BagSteward.initialized then A.Read(BagSteward.QueueScan) end
+    if A.View and A.View.character==guid then A.View.character=nil end
+    if A.View and A.View.window then A.View:Refresh() end
+    return true
 end
 
 local requested, names = {}, {}
@@ -136,13 +182,226 @@ function A.Inventory(character, location)
     return type(own) == "table" and own or nil
 end
 
+function A.EquippedBags(character)
+    local own = character.equippedBags
+    if type(own) ~= "table" or type(own.slots) ~= "table" or not A.Number(own.at) then own = nil end
+    local inv = character.daylightInventory
+    if not inv or not A.Number(inv.time) or type(inv.bags) ~= "table" or (own and own.at >= inv.time) then return own end
+    -- Daylight saves occupied containers in equipment order, without item IDs
+    -- or empty slots. Its first bags entry is the permanent backpack.
+    if not inv.bags[1] or inv.bags[1].section ~= "bags" then return own end
+    local slots = {}
+    for _, bag in ipairs(inv.bags) do
+        if bag.section == "bags" or bag.section == "profession" then
+            if not A.Number(bag.size) or bag.size <= 0 then return own end
+            local i = #slots
+            local specialty = bag.section == "profession" or (bag.family or 0) ~= 0
+            slots[i+1] = {slot=i, size=bag.size, specialty=specialty, general=i>0 and not specialty}
+        end
+    end
+    -- When both captures describe the same layout the native one also knows
+    -- the bag names and which physical slots were empty.
+    if own then
+        local i, same = 0, true
+        for _, slot in ipairs(own.slots) do
+            if slot.size > 0 then
+                i = i + 1
+                local other = slots[i]
+                if not other or slot.size ~= other.size or (slot.specialty == true) ~= other.specialty then same = false; break end
+            end
+        end
+        if same and i == #slots then return own end
+    end
+    return {at=inv.time, slots=slots, provider="Daylight snapshot"}
+end
+
+local deliveryLifetime = 30 * 86400
+local function coveredSlots(character, snapshot, update)
+    local all = A.db.bagUpgradeDeliveries
+    local letters = all and all[character.guid]
+    local covered = {}
+    if not letters or not snapshot then return covered end
+    local now = A.Now()
+    local remaining = {}
+    for _, letter in ipairs(letters) do
+        if now - letter.sentAt < deliveryLifetime then
+            local exact, previousSize, smaller
+            for _, bag in ipairs(snapshot.slots) do
+                if bag.slot == letter.slot then exact = bag end
+                if bag.general and bag.size < letter.capacity and not covered[bag.slot] then
+                    if bag.size == letter.size and not previousSize then previousSize = bag end
+                    if not smaller or bag.size < smaller.size then smaller = bag end
+                end
+            end
+            local physical = letter.physical and not snapshot.provider
+            -- A native slot is durable across captures. Daylight omits empty
+            -- slots, so its indices only identify bags within that snapshot.
+            local fulfilled = physical and exact and exact.general and exact.size >= letter.capacity
+                and snapshot.at >= letter.sentAt
+            if not fulfilled then
+                local target
+                if physical then target = exact
+                elseif exact and exact.general and exact.size == letter.size and not covered[exact.slot] then target = exact
+                else target = previousSize or smaller end
+                if target then
+                    covered[target.slot] = true
+                    if update and not snapshot.provider and not letter.physical then
+                        letter.slot, letter.physical = target.slot, true
+                    end
+                end
+                remaining[#remaining+1] = letter
+            end
+        end
+    end
+    if update then all[character.guid] = #remaining > 0 and remaining or nil end
+    return covered
+end
+
+function A.ReconcileBagDeliveries(character)
+    coveredSlots(character, character.equippedBags, true)
+end
+
+-- Called only for a bag attached to a letter the game confirmed was sent.
+-- Other senders share this account ledger, including while mail is in transit.
+function A.RecordBagUpgradeDelivery(upgrade)
+    if type(upgrade) ~= "table" or not A.db or type(upgrade.guid) ~= "string" or type(upgrade.name) ~= "string"
+        or not A.Number(upgrade.slot) or upgrade.slot < 1 or not A.Number(upgrade.at)
+        or not A.Number(upgrade.size) or upgrade.size < 0
+        or not A.Number(upgrade.capacity) or upgrade.capacity <= upgrade.size then return false end
+    for _, c in ipairs(A.Characters()) do
+        if c.guid == upgrade.guid and c.name == upgrade.name then
+            local snapshot = A.EquippedBags(c)
+            local all = A.db.bagUpgradeDeliveries or {}
+            A.db.bagUpgradeDeliveries = all
+            local letters = all[c.guid] or {}
+            local now = A.Now()
+            for i = #letters, 1, -1 do
+                local letter = letters[i]
+                if letter.forSlot == upgrade.slot and letter.at == upgrade.at and letter.capacity == upgrade.capacity then return true end
+                if now - letter.sentAt >= deliveryLifetime then table.remove(letters,i) end
+            end
+            letters[#letters+1] = {forSlot=upgrade.slot, slot=upgrade.slot, at=upgrade.at, sentAt=now,
+                size=upgrade.size, capacity=upgrade.capacity, physical=snapshot and not snapshot.provider or false}
+            all[c.guid] = letters
+            return true
+        end
+    end
+    return false
+end
+
+-- Both gear and bag recommendations must pass the same routing identity checks.
+function A.MailRecipients()
+    local result = {}
+    local guid, realm, faction = A.Read(UnitGUID,"player"), A.Read(GetRealmName), A.Read(UnitFactionGroup,"player")
+    if not A.db or type(guid) ~= "string" or (faction ~= "Alliance" and faction ~= "Horde") then return result end
+    local ruleset = A.CurrentRuleset()
+    local realmID = guid:match("^Player%-(%d+)%-")
+    local characters, names = A.Characters(), {}
+    local regionNames = A.Read(RegionalUniqueNamesEnabled)
+    local eligible = {}
+    for _, c in ipairs(characters) do
+        local otherID = c.guid:match("^Player%-(%d+)%-")
+        local sameRealm
+        if realm and realm ~= "" and c.realm and c.realm ~= "" then sameRealm = realm == c.realm
+        elseif realmID and otherID then sameRealm = realmID == otherID end
+        if sameRealm ~= false and (not c.faction or c.faction == faction)
+            and (not ruleset or not c.ruleset or ruleset == c.ruleset) and type(c.name) == "string" then
+            local name = c.name:lower()
+            names[name] = (names[name] or 0) + 1
+            if sameRealm and c.guid ~= guid and c.faction == faction and name ~= "unknown character" and name ~= ""
+                and (not regionNames or c.name:match("^%S+ %S")) then eligible[#eligible+1] = c end
+        end
+    end
+    for _, c in ipairs(eligible) do
+        if names[c.name:lower()] == 1 then result[#result+1] = c end
+    end
+    return result
+end
+
+function A.BagUpgradeSlots()
+    local result = {}
+    for _, c in ipairs(A.MailRecipients()) do
+        local snapshot = A.EquippedBags(c)
+        local covered = coveredSlots(c, snapshot)
+        for _, slot in ipairs(snapshot and snapshot.slots or {}) do
+            if slot.general and slot.slot > 0 and not covered[slot.slot] and A.Number(slot.size) and slot.size >= 0 then
+                result[#result+1] = {guid=c.guid, name=c.name, level=c.level, slot=slot.slot, size=slot.size, at=snapshot.at}
+            end
+        end
+    end
+    table.sort(result, function(a,b)
+        if a.size ~= b.size then return a.size < b.size end
+        if a.name ~= b.name then return a.name < b.name end
+        if a.guid ~= b.guid then return a.guid < b.guid end
+        return a.slot < b.slot
+    end)
+    return result
+end
+
+function A.AccountBank()
+    local account=A.db.accountBank
+    local external=type(DaylightUIDB)=="table" and DaylightUIDB.accountBank
+    if type(external)=="table" and A.Number(external.time) and type(external.tabs)=="table" and #external.tabs>0
+        and (not account or external.time>(account.at or 0)) then
+        return {at=external.time,items=savedItems(external.tabs)}
+    end
+    return account
+end
+
+function A.GuildInfo(c)
+    local g=c.guild
+    if type(g)=="table" and A.Number(g.at) then
+        if g.member==false then return "unguilded","Unguilded",nil,g.at end
+        if type(g.name)=="string" and g.name~="" then
+            local realm=g.realm or c.realm or ""
+            return "guild:"..g.name.."@"..realm,g.name,g.rank,g.at,realm
+        end
+    end
+    return "unknown","Guild not recorded"
+end
+
+function A.GuildOptions(characters)
+    local keys,labels,names,realms={},{all="All guilds",unguilded="Unguilded",unknown="Guild not recorded"},{},{}
+    for _,c in ipairs(characters) do
+        local key,name,_,_,realm=A.GuildInfo(c)
+        if not labels[key] then
+            keys[#keys+1]=key
+            labels[key],realms[key]=name,realm
+            names[name]=(names[name] or 0)+1
+        end
+    end
+    table.sort(keys)
+    for _,key in ipairs(keys) do
+        if names[labels[key]]>1 then labels[key]=labels[key].." · "..(realms[key]~="" and realms[key] or "Unknown realm") end
+    end
+    table.insert(keys,1,"all")
+    keys[#keys+1]="unguilded"
+    keys[#keys+1]="unknown"
+    return keys,labels
+end
+
 function A.Query(tab, query, selected)
     local rows, characters = {}, A.Characters()
     for _, c in ipairs(characters) do
         if not selected or selected == c.guid then
-            if tab == "roster" and A.Match(query, c.name, c.class, c.faction, c.zone, c.professions) then
-                rows[#rows + 1] = { kind = "character", character = c, title = c.name,
-                    sub = ("%s · Level %s · %s"):format(c.class or "?", c.level or "?", c.zone or "Unknown location") }
+            if tab == "roster" then
+                local key,name,rank=A.GuildInfo(c)
+                if A.Match(query, c.name, c.class, c.faction, c.zone, c.professions, name, rank) then
+                    rows[#rows + 1] = { kind = "character", character = c, title = c.name, guildKey=key, guildLabel=name,
+                        sub = ("%s · Level %s · %s"):format(c.class or "?", c.level or "?", c.zone or "Unknown location") }
+                end
+            elseif tab == "bags" then
+                local snapshot = A.EquippedBags(c)
+                for _, bag in ipairs(snapshot and snapshot.slots or {}) do
+                    if bag.slot > 0 then
+                        local use = bag.specialty and "Specialty bag" or bag.general and "General bag" or "Equipped bag"
+                        local name = bag.size == 0 and "Empty bag slot" or (bag.id or bag.link) and A.ItemName(bag) or use
+                        if A.Match(query, name, c.name, use, bag.size .. " slots") then
+                            rows[#rows+1] = {kind="bag", character=c, item=bag, snapshot=snapshot, title=name,
+                                usage=use, sub=c.name .. " · " .. (bag.size == 0 and "Available" or (bag.size .. " slots"))}
+                        end
+                    end
+                end
             elseif tab == "items" then
                 for _, place in ipairs({ "bags", "bank", "gear", "mail" }) do
                     local snapshot = A.Inventory(c, place)
@@ -206,10 +465,7 @@ function A.Query(tab, query, selected)
             end
         end
     end
-    local account=A.db.accountBank
-    local external=type(DaylightUIDB)=="table" and DaylightUIDB.accountBank
-    if type(external)=="table" and A.Number(external.time) and type(external.tabs)=="table"
-        and (not account or external.time>(account.at or 0)) then account={at=external.time,items=savedItems(external.tabs)} end
+    local account=A.AccountBank()
     if tab == "items" and not selected and type(account) == "table" then
         for _, item in ipairs(account.items or {}) do
             local name = A.ItemName(item)
@@ -219,6 +475,11 @@ function A.Query(tab, query, selected)
         end
     end
     if tab ~= "roster" then table.sort(rows, function(a,b)
+        if tab == "bags" then
+            if a.character.name ~= b.character.name then return a.character.name < b.character.name end
+            if a.character.guid ~= b.character.guid then return a.character.guid < b.character.guid end
+            return a.item.slot < b.item.slot
+        end
         if a.title ~= b.title then return a.title < b.title end
         if tab == "spells" then
             if a.character.name ~= b.character.name then return a.character.name < b.character.name end

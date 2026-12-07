@@ -45,6 +45,7 @@ local function current()
     if type(race) == "string" then c.race = race end
     c.faction = R(UnitFactionGroup, "player") or c.faction
     c.realm = R(GetRealmName) or c.realm
+    c.ruleset = A.CurrentRuleset() or c.ruleset
     local level=N(R(UnitLevel, "player"))
     if level and level>0 and (not c.level or level>=c.level) then c.level=level end
     c.money = N(R(GetMoney)) or c.money
@@ -107,11 +108,43 @@ local function containerList(ids,strict)
     return { at=A.Now(), items=items, capacity=capacity, free=free }
 end
 
-local function bags(c)
+function A.CarriedBags()
+    if not inWorld then return end
     local ids = {}
     for id=0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do ids[#ids+1] = id end
-    local result = containerList(ids)
+    return containerList(ids)
+end
+
+local function bags(c)
+    local result = A.CarriedBags()
     if result then c.bags = result end
+    local container = C_Container
+    if not container then return end
+    local inventorySlot = container.ContainerIDToInventoryID or ContainerIDToInventoryID
+    if not inventorySlot or not GetInventoryItemID then return end
+    local pack = N(R(container.GetContainerNumSlots, 0))
+    if not pack or pack <= 0 then return end
+    local constants = Constants and Constants.InventoryConstants
+    local regular = constants and constants.NumBagSlots or NUM_BAG_SLOTS or 4
+    local total = math.max(regular + (constants and constants.NumReagentBagSlots or 0), NUM_TOTAL_EQUIPPED_BAG_SLOTS or 0)
+    local slots = {{slot=0, size=pack}}
+    for bag=1,total do
+        local inv = N(R(inventorySlot, bag))
+        local size = N(R(container.GetContainerNumSlots, bag))
+        if not inv or not size or size < 0 then return end
+        local ok, id = pcall(GetInventoryItemID, "player", inv)
+        if not ok or (issecretvalue and issecretvalue(id)) or (id ~= nil and not N(id)) then return end
+        if id == 0 then id = nil end
+        if (size > 0) ~= (id ~= nil) then return end
+        local _, family = R(container.GetContainerNumFreeSlots, bag)
+        family = N(family)
+        local link = id and R(GetInventoryItemLink, "player", inv)
+        slots[#slots+1] = {slot=bag, id=id, link=link, name=link and link:match("%[([^%]]+)%]"), size=size,
+            icon=id and R(GetInventoryItemTexture,"player",inv), specialty=bag>regular or (family and family~=0) or false,
+            general=bag<=regular and (size==0 or family==0)}
+    end
+    c.equippedBags = {at=A.Now(), slots=slots}
+    A.ReconcileBagDeliveries(c)
 end
 
 local function bank(c)
@@ -147,12 +180,13 @@ local function gear(c)
     local items = {}
     for slot=1,19 do
         local ok, id = pcall(GetInventoryItemID, "player", slot)
-        if not ok then return end
+        if not ok or (id~=nil and not N(id)) then return end
         if N(id) and id > 0 then items[#items+1] = { id=id, link=R(GetInventoryItemLink,"player",slot),
             count=1, icon=R(GetInventoryItemTexture,"player",slot), slot=slot } end
     end
     if #items == 0 and c.gear and #c.gear.items > 0 and not pending.equipmentChanged then return end
-    c.gear={ at=A.Now(), items=items }
+    c.gear={ at=A.Now(), items=items, complete=true, profile=A.CaptureEquipmentProfile() }
+    A.ReconcileEquipmentDeliveries(c)
 end
 
 local function mail(c)
@@ -260,19 +294,56 @@ local function lockouts(c)
     c.lockouts={at=A.Now(),items=items}
 end
 
+local function guildText(value)
+    if issecretvalue and issecretvalue(value) then return end
+    if type(value)=="string" and value:find("%S") then return value end
+end
+
+-- During login or a guild change the membership flag and name may arrive separately.
+local confirmLeave
+local function captureGuild(c)
+    local member=R(IsInGuild)
+    local ok,name,rank,_,realm=pcall(GetGuildInfo,"player")
+    if not ok or (issecretvalue and issecretvalue(name)) then confirmLeave=nil;return end
+    name,rank,realm=guildText(name),guildText(rank),guildText(realm)
+    if name and member~=false then
+        c.guild={member=true,name=name,rank=rank,realm=realm or c.realm,at=A.Now()}
+    elseif member==false and not name then
+        if confirmLeave and confirmLeave.guid==c.guid then
+            if not confirmLeave.ready then return end
+            c.guild={member=false,at=A.Now()}
+        elseif not (type(c.guild)=="table" and c.guild.member==false) then
+            local token={guid=c.guid}
+            confirmLeave=token
+            C_Timer.After(2,function()
+                if inWorld and confirmLeave==token then token.ready=true;A.Schedule("guild") end
+            end)
+            return
+        else
+            c.guild.at=A.Now()
+        end
+    end
+    confirmLeave=nil
+end
+
 local function flush()
     queued=false
     if not inWorld or (InCombatLockdown and InCombatLockdown()) then return end
     local c=current()
     if not c then return end
     if pending.basic then professions(c) end
+    if pending.guild then captureGuild(c) end
     if pending.bags then bags(c) end
     if pending.bank then bank(c) end
     if pending.gear then gear(c) end
+    if not pending.gear and c.gear and (pending.spells or pending.talents) then
+        c.gear.profile=A.CaptureEquipmentProfile()
+    end
     if pending.mail then mail(c) end
     if pending.recipes then recipes(c) end
     if pending.reputation then reputation(c) end
     if pending.lockouts then lockouts(c) end
+    if pending.bags or pending.bank or pending.mail then A.InvalidateCounts() end
     recordAbilities(c, true)
     pending={}
     if A.Changed then A.Changed() end
@@ -292,11 +363,18 @@ events:SetScript("OnEvent",function(_,event,arg)
         retryTickets={}
         A.Schedule("spells");A.Schedule("talents")
         A.Schedule("basic");A.Schedule("bags");A.Schedule("gear");A.Schedule("reputation")
-        C_Timer.After(2,function() if inWorld then A.Schedule("basic");A.Schedule("bags");R(RequestRaidInfo) end end)
+        A.Schedule("guild")
+        C_Timer.After(2,function() if inWorld then A.Schedule("basic");A.Schedule("bags");A.Schedule("guild");R(RequestRaidInfo) end end)
+    elseif event=="PLAYER_GUILD_UPDATE" or event=="GUILD_ROSTER_UPDATE" then
+        if inWorld then A.Schedule("guild") end
     elseif event=="PLAYER_LEAVING_WORLD" or event=="PLAYER_LOGOUT" then
+        confirmLeave=nil
         -- Learning a spell and immediately reloading can beat the debounce timer.
         local c=inWorld and A.db and A.db.characters[A.currentGUID]
-        if c and R(UnitGUID,"player")==A.currentGUID and not R(InCombatLockdown) then recordAbilities(c,false) end
+        if c and R(UnitGUID,"player")==A.currentGUID and not R(InCombatLockdown) then
+            recordAbilities(c,false)
+            if c.gear then c.gear.profile=A.CaptureEquipmentProfile() end
+        end
         retryTickets={}
         pending.spells=nil;pending.talents=nil
         inWorld=false;bankOpen=false;mailOpen=false;craftOpen=false;bankReady=false;mailReady=false;generation=generation+1
@@ -317,7 +395,7 @@ events:SetScript("OnEvent",function(_,event,arg)
     elseif event=="TRADE_SKILL_LIST_UPDATE" or event=="TRADE_SKILL_DATA_SOURCE_CHANGED" then generation=generation+1;A.Schedule("recipes")
     elseif event=="UPDATE_INSTANCE_INFO" then raidReady=true;A.Schedule("lockouts")
     elseif event=="UPDATE_FACTION" then A.Schedule("reputation")
-    elseif event=="PLAYER_EQUIPMENT_CHANGED" then pending.equipmentChanged=true;A.Schedule("gear")
+    elseif event=="PLAYER_EQUIPMENT_CHANGED" then pending.equipmentChanged=true;A.Schedule("gear");A.Schedule("bags")
     elseif event=="BAG_UPDATE_DELAYED" or event=="PLAYERBANKSLOTS_CHANGED" or event=="BANK_TABS_CHANGED" then
         if bankOpen then bankReady=true end;A.Schedule("bags");A.Schedule("bank")
     elseif event=="SKILL_LINES_CHANGED" then pending.skillsChanged=true;A.Schedule("basic")
@@ -326,6 +404,7 @@ end)
 for _, event in ipairs({"ADDON_LOADED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_LOGOUT","PLAYER_REGEN_ENABLED",
     "SPELLS_CHANGED","LEARNED_SPELL_IN_TAB","LEARNED_SPELL_IN_SKILL_LINE","PLAYER_TALENT_UPDATE","CHARACTER_POINTS_CHANGED","TRAIT_CONFIG_UPDATED",
     "TRAIT_NODE_CHANGED","ACTIVE_TALENT_GROUP_CHANGED",
+    "PLAYER_GUILD_UPDATE","GUILD_ROSTER_UPDATE",
     "PLAYER_LEVEL_UP","PLAYER_MONEY","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","ZONE_CHANGED_INDOORS",
     "PLAYER_XP_UPDATE","UPDATE_EXHAUSTION","PLAYER_UPDATE_RESTING","PLAYER_EQUIPMENT_CHANGED","SKILL_LINES_CHANGED",
     "BAG_UPDATE_DELAYED","PLAYERBANKSLOTS_CHANGED","BANK_TABS_CHANGED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
@@ -333,5 +412,5 @@ for _, event in ipairs({"ADDON_LOADED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_W
     "TRADE_SKILL_DATA_SOURCE_CHANGED","UPDATE_FACTION","UPDATE_INSTANCE_INFO"}) do pcall(events.RegisterEvent,events,event) end
 A.CaptureCurrent=function()
     retryTickets={}
-    for _, key in ipairs({"basic","bags","gear","bank","mail","recipes","reputation","lockouts","spells","talents"}) do A.Schedule(key) end
+    for _, key in ipairs({"basic","guild","bags","gear","bank","mail","recipes","reputation","lockouts","spells","talents"}) do A.Schedule(key) end
 end

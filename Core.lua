@@ -10,16 +10,19 @@ local function command(input)
     local value=(input or ""):match("^%s*(.-)%s*$")
     if value=="refresh" then A.CaptureCurrent();return end
     local mode,query=value:match("^(%S+)%s*(.*)$")
-    local tabs={characters="roster",items="items",recipes="recipes",spells="spells",talents="talents",reputation="reputation",lockouts="lockouts"}
-    if mode and tabs[mode:lower()] then
+    local tabs={characters="roster",bags="bags",items="items",recipes="recipes",spells="spells",talents="talents",reputation="reputation",lockouts="lockouts"}
+    if mode and mode:lower()=="counts" and (query=="" or query=="on" or query=="off") then
+        if query~="" then A.SetCounts(query=="on") end
+        print("|cff74dfffAlt Steward|r  Item counts "..(A.CountsEnabled() and "on" or "off").." · "..(A.shortCommand or "/altstew").." counts on|off")
+    elseif mode and tabs[mode:lower()] then
         A.View.tab=tabs[mode:lower()];A.View.query=query;A.View.offset=0;A.View.detail=nil
-        A.View:Create();A.View.search:SetText(query);A.View.window:Show();A.View:Refresh()
+        A.View:Create();A.View.search:SetText(query);A.View:Open()
     elseif value~="" and value~="help" then
         A.View.tab="items";A.View.query=value;A.View.offset=0;A.View.detail=nil
-        A.View:Create();A.View.search:SetText(value);A.View.window:Show();A.View:Refresh()
+        A.View:Create();A.View.search:SetText(value);A.View:Open()
     elseif value=="help" then
         local prefix=A.shortCommand or "/altstew"
-        print("|cff74dfffAlt Steward|r "..prefix.." · "..prefix.." items|recipes|spells|talents <search> · "..prefix.." refresh")
+        print("|cff74dfffAlt Steward|r "..prefix.." · "..prefix.." bags|items|recipes|spells|talents <search> · "..prefix.." refresh · "..prefix.." counts on|off")
     else A.View:Toggle() end
 end
 SlashCmdList.ALTSTEWARD=command
@@ -31,6 +34,7 @@ events:RegisterEvent("PLAYER_LOGIN");events:RegisterEvent("GET_ITEM_INFO_RECEIVE
 events:SetScript("OnEvent",function(_,event)
     if event=="PLAYER_LOGIN" then
         A.Init()
+        A.InstallCounts()
         local p=DaylightUI and DaylightUI.API
         if p and p.major==1 and p.For then
             local me=p.For("AltSteward")
