@@ -2,6 +2,8 @@
 
 Alt Steward keeps dated snapshots of your characters so you can find an item or inspect an alt without logging through the whole roster.
 
+![Character details, equipment and guild membership](https://media.forgecdn.net/attachments/2350/947/alt-steward-character-png.png)
+
 ## Guild membership
 
 Open **Characters** and choose **All guilds** to filter by guild, **Unguilded** or **Guild not recorded**. Search by guild name or rank. Select a character to see the last observed rank and how old the observation is. Each character records their own membership when played. Older records stay separate from confirmed unguilded characters.
@@ -40,7 +42,7 @@ Rested Ledger is optional and supplies its Well Rested calculation when installe
 
 For **WoW: Forever**. This first public version focuses on search and inspection; guild storage, auction tracking and shopping lists are outside its current scope.
 
-## Put it on your bar
+## What's a broker?
 
 A broker is a small icon or live readout from an addon. Choose **Alt Steward** to open your character roster.
 
@@ -51,3 +53,7 @@ A broker is a small icon or live readout from an addon. Choose **Alt Steward** t
 ## Support
 
 Report reproducible problems through this repository's Issues tab. Include the addon version, client version and relevant error text.
+
+## Other addons worth trying
+
+I've used Thaoky's [Altoholic](https://www.curseforge.com/wow/addons/altoholic) in the past. If you're exploring other ways to manage your alts, it's well worth a look.
