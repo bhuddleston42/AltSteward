@@ -3,7 +3,8 @@ local V = { tab="roster", query="", location="all", offset=0, pool={}, labels={}
 A.View = V
 local unpack = unpack or table.unpack
 local sizes={tiny=10,small=12,body=13,head=15,title=20}
-local titles={roster="Characters",bags="Bags",items="Items",recipes="Crafting",spells="Spells",talents="Talents",reputation="Reputation",lockouts="Lockouts"}
+local tabs={"roster","progress","bags","items","recipes","spells","talents","reputation","lockouts"}
+local titles={roster="Characters",progress="Progress",bags="Bags",items="Items",recipes="Crafting",spells="Spells",talents="Talents",reputation="Reputation",lockouts="Lockouts"}
 local locations={all="All locations",bags="Bags",bank="Bank",gear="Equipped",mail="Mailbox",["account bank"]="Account bank"}
 
 local function api()
@@ -122,8 +123,9 @@ local function stat(self,label,value,kind)
     line.label:ClearAllPoints();line.label:SetPoint("TOPLEFT",16,-68-(i-1)*step)
     line.label:SetText(label);line.label:Show()
     line.value:ClearAllPoints();line.value:SetPoint("TOPLEFT",16,-85-(i-1)*step);line.value:SetWidth(self.detailPanel:GetWidth()-32)
-    line.value:SetText(value or "Not recorded");line.value:SetWordWrap(label=="Reagents");line.value:SetJustifyV("TOP");tint(line.value,kind or "VALUE");line.value:Show()
-    line.value:SetHeight(label=="Reagents" and 120 or (step==35 and 18 or 22))
+    local wrap=label=="Reagents" or label=="Objectives"
+    line.value:SetText(value or "Not recorded");line.value:SetWordWrap(wrap);line.value:SetJustifyV("TOP");tint(line.value,kind or "VALUE");line.value:Show()
+    line.value:SetHeight(wrap and (label=="Objectives" and 252 or 120) or (step==35 and 18 or 22))
     line.hit:Show()
     self.stats[i]=line
 end
@@ -160,7 +162,7 @@ function V:Details(row)
         local rest=r and r.balance or c.restedObserved and ("%.1f%% of a level · last observed"):format(c.restedObserved.amount/c.restedObserved.maximum*100)
         stat(self,"Rested XP",rest or "Not recorded")
         stat(self,"Professions",c.professions~="" and c.professions or "None recorded")
-        stat(self,"Last seen",(c.zone or "Unknown location").." · "..A.Age(c.observedAt))
+        stat(self,"Last seen",(c.location and A.LocationLabel(c.location) or c.zone or "Unknown location").." · "..A.Age(c.location and c.location.at or c.observedAt))
         stat(self,"Bank / mailbox",A.Age(A.Inventory(c,"bank") and A.Inventory(c,"bank").at).." / "..A.Age(c.mail and c.mail.at))
         self.browse:Show();self.craft:Show()
         self.browse:SetScript("OnClick",function() self.tab="items";self.location="all";self.search:SetText("");self:SelectCharacter(c.guid) end)
@@ -178,6 +180,29 @@ function V:Details(row)
             icon:SetScript("OnEnter",function(b) tip(b,item) end);icon:SetScript("OnLeave",function() GameTooltip:Hide() end)
             icon:Show()
         end
+    elseif row.kind=="mapLocation" then
+        local place=row.snapshot
+        stat(self,"Zone",place and place.zone)
+        stat(self,"Subzone",place and place.subzone)
+        stat(self,"Map coordinates",place and place.x and place.y and ("%.1f, %.1f"):format(place.x*100,place.y*100))
+        stat(self,"Recorded",A.Age(place and place.at))
+    elseif row.kind=="guide" then
+        stat(self,"Guide",row.engine)
+        stat(self,"Step",tostring(row.guide.step))
+        stat(self,"Recorded",A.Age(row.snapshot.at))
+        local ids=row.guide.questIDs or {}
+        if #ids>0 then stat(self,"Quest IDs",table.concat(ids,", ")) end
+    elseif row.kind=="quest" then
+        stat(self,"Status",row.status)
+        stat(self,"Quest ID",tostring(row.quest.id))
+        stat(self,"Recorded",A.Age(row.snapshot.at)..(row.snapshot.partial and " · Partial log" or ""))
+        local lines={}
+        for _, objective in ipairs(row.quest.objectives or {}) do
+            lines[#lines+1]=(objective.finished and "✓ " or "• ")..objective.text
+        end
+        if #lines>0 then stat(self,"Objectives",table.concat(lines,"\n")) end
+    elseif row.kind=="questStatus" then
+        stat(self,"Recorded",A.Age(row.snapshot and row.snapshot.at))
     elseif row.kind=="bag" then
         local bag=row.item
         stat(self,"Bag type",row.usage)
@@ -359,8 +384,8 @@ function V:Create()
     self.countToggle:SetPoint("TOPRIGHT",-54,-16)
     local x=22
     self.tabs={}
-    local tabWidth=math.min(110,math.floor((f:GetWidth()-44-7*8)/8))
-    for _,key in ipairs({"roster","bags","items","recipes","spells","talents","reputation","lockouts"}) do
+    local tabWidth=math.min(110,math.floor((f:GetWidth()-44-(#tabs-1)*8)/#tabs))
+    for _,key in ipairs(tabs) do
         local b=p and p.Tab(f,titles[key]) or button(f,titles[key],tabWidth,function() end)
         b:SetSize(tabWidth,28);b:SetPoint("TOPLEFT",x,-79);x=x+tabWidth+8;self.tabs[key]=b
         b:SetScript("OnClick",function() self.tab=key;self.offset=0;self.detail=nil;self:Refresh() end)

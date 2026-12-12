@@ -1,3 +1,7 @@
+## 0.7.0
+
+- View the last recorded location, active quests, objective progress and RestedXP or Zygor guide step for each alt.
+
 # Changelog
 
 ## 0.6.0

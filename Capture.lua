@@ -1,6 +1,7 @@
 local _, A = ...
 local R, N = A.Read, A.Number
 local inWorld, bankOpen, mailOpen, craftOpen, raidReady, bankReady, mailReady
+local questReady
 local queued, pending, generation = false, {}, 0
 local events = CreateFrame("Frame")
 local abilityReaders = { spells=A.CaptureLearnedSpells, talents=A.CaptureLearnedTalents }
@@ -48,7 +49,8 @@ local function current()
     c.ruleset = A.CurrentRuleset() or c.ruleset
     local level=N(R(UnitLevel, "player"))
     if level and level>0 and (not c.level or level>=c.level) then c.level=level end
-    c.money = N(R(GetMoney)) or c.money
+    local money=N(R(GetMoney))
+    if money then c.money,c.moneyAt=money,A.Now() end
     c.zone = R(GetRealZoneText) or c.zone
     c.hearth = R(GetBindLocation) or c.hearth
     c.observedAt = A.Now()
@@ -331,6 +333,7 @@ local function flush()
     if not inWorld or (InCombatLockdown and InCombatLockdown()) then return end
     local c=current()
     if not c then return end
+    A.CaptureProgress(c,pending.quests,questReady)
     if pending.basic then professions(c) end
     if pending.guild then captureGuild(c) end
     if pending.bags then bags(c) end
@@ -359,12 +362,13 @@ end
 events:SetScript("OnEvent",function(_,event,arg)
     if event=="ADDON_LOADED" then if arg=="AltSteward" then A.Init() end;return end
     if event=="PLAYER_ENTERING_WORLD" then
-        inWorld=true;raidReady=false;generation=generation+1
+        inWorld=true;raidReady=false;questReady=false;generation=generation+1
         retryTickets={}
         A.Schedule("spells");A.Schedule("talents")
         A.Schedule("basic");A.Schedule("bags");A.Schedule("gear");A.Schedule("reputation")
         A.Schedule("guild")
-        C_Timer.After(2,function() if inWorld then A.Schedule("basic");A.Schedule("bags");A.Schedule("guild");R(RequestRaidInfo) end end)
+        A.Schedule("quests")
+        C_Timer.After(2,function() if inWorld then questReady=true;A.Schedule("basic");A.Schedule("bags");A.Schedule("guild");A.Schedule("quests");R(RequestRaidInfo) end end)
     elseif event=="PLAYER_GUILD_UPDATE" or event=="GUILD_ROSTER_UPDATE" then
         if inWorld then A.Schedule("guild") end
     elseif event=="PLAYER_LEAVING_WORLD" or event=="PLAYER_LOGOUT" then
@@ -372,6 +376,9 @@ events:SetScript("OnEvent",function(_,event,arg)
         -- Learning a spell and immediately reloading can beat the debounce timer.
         local c=inWorld and A.db and A.db.characters[A.currentGUID]
         if c and R(UnitGUID,"player")==A.currentGUID and not R(InCombatLockdown) then
+            local money=N(R(GetMoney))
+            if money then c.money,c.moneyAt=money,A.Now() end
+            A.CaptureProgress(c,pending.quests,false)
             recordAbilities(c,false)
             if c.gear then c.gear.profile=A.CaptureEquipmentProfile() end
         end
@@ -379,6 +386,8 @@ events:SetScript("OnEvent",function(_,event,arg)
         pending.spells=nil;pending.talents=nil
         inWorld=false;bankOpen=false;mailOpen=false;craftOpen=false;bankReady=false;mailReady=false;generation=generation+1
     elseif event=="PLAYER_REGEN_ENABLED" then A.Schedule("basic")
+    elseif event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
+        if inWorld then questReady=true;A.Schedule("quests") end
     elseif event=="SPELLS_CHANGED" or event=="LEARNED_SPELL_IN_TAB" or event=="LEARNED_SPELL_IN_SKILL_LINE" then
         retryTickets.spells=nil;A.Schedule("spells")
     elseif event=="PLAYER_TALENT_UPDATE" or event=="CHARACTER_POINTS_CHANGED" or event=="TRAIT_CONFIG_UPDATED"
@@ -406,11 +415,12 @@ for _, event in ipairs({"ADDON_LOADED","PLAYER_ENTERING_WORLD","PLAYER_LEAVING_W
     "TRAIT_NODE_CHANGED","ACTIVE_TALENT_GROUP_CHANGED",
     "PLAYER_GUILD_UPDATE","GUILD_ROSTER_UPDATE",
     "PLAYER_LEVEL_UP","PLAYER_MONEY","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","ZONE_CHANGED_INDOORS",
+    "QUEST_LOG_UPDATE","QUEST_ACCEPTED","QUEST_TURNED_IN","QUEST_REMOVED",
     "PLAYER_XP_UPDATE","UPDATE_EXHAUSTION","PLAYER_UPDATE_RESTING","PLAYER_EQUIPMENT_CHANGED","SKILL_LINES_CHANGED",
     "BAG_UPDATE_DELAYED","PLAYERBANKSLOTS_CHANGED","BANK_TABS_CHANGED","BANKFRAME_OPENED","BANKFRAME_CLOSED",
     "MAIL_SHOW","MAIL_CLOSED","MAIL_INBOX_UPDATE","TRADE_SKILL_SHOW","TRADE_SKILL_CLOSE","TRADE_SKILL_LIST_UPDATE",
     "TRADE_SKILL_DATA_SOURCE_CHANGED","UPDATE_FACTION","UPDATE_INSTANCE_INFO"}) do pcall(events.RegisterEvent,events,event) end
 A.CaptureCurrent=function()
     retryTickets={}
-    for _, key in ipairs({"basic","guild","bags","gear","bank","mail","recipes","reputation","lockouts","spells","talents"}) do A.Schedule(key) end
+    for _, key in ipairs({"basic","guild","bags","gear","bank","mail","recipes","reputation","lockouts","spells","talents","quests"}) do A.Schedule(key) end
 end

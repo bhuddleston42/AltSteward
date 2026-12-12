@@ -1,5 +1,5 @@
 local _, A = ...
-A.VERSION = "0.6.0"
+A.VERSION = "0.7.0"
 
 function A.Number(value)
     if issecretvalue and issecretvalue(value) then return end
@@ -390,6 +390,8 @@ function A.Query(tab, query, selected)
                     rows[#rows + 1] = { kind = "character", character = c, title = c.name, guildKey=key, guildLabel=name,
                         sub = ("%s · Level %s · %s"):format(c.class or "?", c.level or "?", c.zone or "Unknown location") }
                 end
+            elseif tab == "progress" then
+                A.AddProgressRows(rows,c,query)
             elseif tab == "bags" then
                 local snapshot = A.EquippedBags(c)
                 for _, bag in ipairs(snapshot and snapshot.slots or {}) do
@@ -495,7 +497,7 @@ end
 
 function A.RowKey(row)
     if not row then return end
-    local item=row.item or row.recipe or row.faction or row.lock or row.skill or row.spell or row.talent or {}
+    local item=row.item or row.recipe or row.faction or row.lock or row.skill or row.spell or row.talent or row.quest or {}
     return table.concat({row.kind,row.character and row.character.guid or "account",row.place or "",
         tostring(item.container or ""),tostring(item.letter or ""),tostring(item.slot or ""),
         tostring(item.id or item.nodeID or item.line or ""),item.link or row.title or ""},"\031")

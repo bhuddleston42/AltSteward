@@ -6,3 +6,5 @@ lua5.1 tests/run.lua . equipment
 lua5.1 tests/run.lua . counts
 lua5.1 tests/run.lua . guild
 lua5.1 tests/library-smoke.lua
+
+lua5.1 tests/run.lua . progress
