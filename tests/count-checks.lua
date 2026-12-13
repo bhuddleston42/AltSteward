@@ -42,11 +42,12 @@ local function snap(count,age)
 end
 local function dl(count) return {{section="bags",items={{"item:2589",count}}}} end
 local guid="Player-1-bank"
-A.db.characters[guid]={name="Banker",bags=snap(2,300),bank=snap(78,7200),mail=snap(12,1800)}
+A.db.characters[guid]={name="Banker",faction="Alliance",bags=snap(2,300),bank=snap(78,7200),mail=snap(12,1800)}
 A.db.characters[guid].mail.items[1].expires=now+120
 A.db.characters[Mock.guid].name="Requester"
 A.db.characters[Mock.guid].bags=snap(89,60)
-A.db.characters["Player-2-empty"]={name="Empty",bags=snap(0,60)}
+A.db.characters["Player-2-empty"]={name="Empty",faction="Alliance",bags=snap(0,60)}
+A.db.characters["Player-2-opposite"]={name="Other side",faction="Horde",bank=snap(40,60),mail=snap(2,90)}
 DaylightUIDB={characters={
     old={guid=guid,inventory={time=now-600,bags=dl(14),bankTime=now-10800,bank=dl(15)}},
     newer={guid=guid,inventory={time=now-60,bags=dl(20),bankTime=now-14400,bank=dl(31)}},
@@ -61,6 +62,10 @@ eq(#rows,1,"one compact row on repeated post calls")
 eq(rows[1][2],"Bags + bank 128  ·  Mail 12","live, freshest by location and independent mail")
 eq(fill(888)[1][2],"Bags + bank 0  ·  Mail 0","recycled tooltip shows measured zero")
 eq(scans,2,"no per-hover inventory scan")
+A.SetBothFactions(true)
+eq(fill(2589)[1][2],"Bags + bank 168  ·  Mail 14","opting in updates cached bag, bank and mail totals")
+A.SetBothFactions(false)
+eq(fill(2589)[1][2],"Bags + bank 128  ·  Mail 12","opting out drops the other faction from the cache")
 local before=refreshes
 shift=true;Mock.event("MODIFIER_STATE_CHANGED","LSHIFT")
 eq(refreshes,before+1,"refresh item under pointer")

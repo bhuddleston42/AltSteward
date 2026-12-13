@@ -1,3 +1,7 @@
+## 0.8.0
+
+- All nine tabs and item tooltip totals default to the current character’s faction. Select **Both factions** on any tab to browse across factions. Each character remembers their own choice.
+
 ## 0.7.0
 
 - View the last recorded location, active quests, objective progress and RestedXP or Zygor guide step for each alt.

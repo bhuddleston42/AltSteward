@@ -1,5 +1,5 @@
 local _, A = ...
-A.VERSION = "0.7.0"
+A.VERSION = "0.8.0"
 
 function A.Number(value)
     if issecretvalue and issecretvalue(value) then return end
@@ -54,9 +54,25 @@ local function shallow(record)
     return copy
 end
 
+function A.BothFactions()
+    local choices = A.db and A.db.options.bothFactions
+    return type(choices) == "table" and choices[A.Read(UnitGUID, "player")] == true
+end
+
+function A.SetBothFactions(enabled)
+    local guid = A.Read(UnitGUID, "player")
+    if not guid then return end
+    local options = A.db.options
+    if type(options.bothFactions) ~= "table" then options.bothFactions = {} end
+    options.bothFactions[guid] = enabled == true or nil
+    A.InvalidateCounts()
+    A.View.offset = 0
+    A.View:Refresh()
+end
+
 -- Merge identities by GUID only. A similar name is never evidence that two
 -- records are the same character, faction, ruleset or bank recipient.
-function A.Characters()
+local function collectCharacters(forDisplay)
     local rows = {}
     for guid, record in pairs(type(ForeverRosterDB) == "table" and ForeverRosterDB or {}) do
         if type(guid) == "string" and guid:match("^Player%-") and type(record) == "table" then rows[guid] = shallow(record) end
@@ -102,15 +118,31 @@ function A.Characters()
     for _, rest in ipairs(type(rested) == "table" and rested or {}) do
         if rest.guid and rows[rest.guid] then rows[rest.guid].rest = rest end
     end
-    local out = {}
+    local out, hidden = {}, {}
+    local ownFactionOnly = forDisplay and not A.BothFactions()
+    local current = A.Read(UnitGUID, "player")
+    local faction = A.Read(UnitFactionGroup, "player") or (rows[current] and rows[current].faction)
     for guid, record in pairs(rows) do
-        if not A.db.hiddenCharacters[guid] then
-            record.guid, record.name = guid, record.name or "Unknown character"
-            out[#out + 1] = record
+        if not ownFactionOnly or guid == current or (faction and record.faction == faction) then
+            if A.db.hiddenCharacters[guid] then
+                hidden[guid] = A.db.hiddenCharacters[guid]
+            else
+                record.guid, record.name = guid, record.name or "Unknown character"
+                out[#out + 1] = record
+            end
         end
     end
     table.sort(out, function(a,b) if a.name == b.name then return a.guid < b.guid end return a.name < b.name end)
-    return out
+    return out, ownFactionOnly and hidden or A.db.hiddenCharacters
+end
+
+function A.Characters()
+    local roster = collectCharacters(false)
+    return roster
+end
+
+function A.VisibleCharacters()
+    return collectCharacters(true)
 end
 
 function A.SetCharacterHidden(guid, hidden)
@@ -380,8 +412,9 @@ function A.GuildOptions(characters)
     return keys,labels
 end
 
-function A.Query(tab, query, selected)
-    local rows, characters = {}, A.Characters()
+function A.Query(tab, query, selected, characters)
+    local rows = {}
+    characters = characters or A.VisibleCharacters()
     for _, c in ipairs(characters) do
         if not selected or selected == c.guid then
             if tab == "roster" then

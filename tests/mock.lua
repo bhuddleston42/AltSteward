@@ -50,6 +50,8 @@ function methods:Hide()self.hidden=true end
 function methods:IsShown()return not self.hidden end
 function methods:SetShown(value)if value then self:Show()else self:Hide()end end
 function methods:SetEnabled(value)self.enabled=value end
+function methods:SetChecked(value)self.checked=value end
+function methods:GetChecked()return self.checked end
 function methods:SetPoint(...)self.point={...}end
 function methods:GetPoint()return table.unpack(self.point or {"CENTER",nil,"CENTER",0,0})end
 function methods:GetParent()return self.parent end

@@ -43,7 +43,11 @@ events:SetScript("OnEvent",function(_,event)
         local lib=LibStub and LibStub("LibDataBroker-1.1",true)
         if lib then lib:NewDataObject("Alt Steward",{type="launcher",text="Alt Steward",label="Alt Steward",
             icon="Interface\\Icons\\INV_Misc_Book_09",OnClick=function() A.View:Toggle() end,
-            OnTooltipShow=function(tip) tip:AddLine("Alt Steward");tip:AddLine("Search your characters, items, recipes, spells and talents.",1,1,1) end}) end
+            OnTooltipShow=function(tip)
+                tip:AddLine("Alt Steward")
+                tip:AddLine(A.BothFactions() and "Showing both factions" or "Showing your faction",1,1,1)
+                tip:AddLine("Click to search your characters, items, recipes, spells and talents.",1,1,1)
+            end}) end
     else A.Changed() end
 end)
 AltSteward=A

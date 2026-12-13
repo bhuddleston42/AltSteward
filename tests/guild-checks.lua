@@ -31,6 +31,7 @@ records["Player-1-old"]={name="Old"}
 records["Player-1-free"]={name="Free",guild={at=Mock.now,member=false}}
 records["Player-1-same"]={name="Same",guild={at=Mock.now,name=name,realm="Forever"}}
 records["Player-1-other"]={name="Other",guild={at=Mock.now,name=name,realm="Other"}}
+for _,record in pairs(records) do record.faction="Alliance" end
 local options={}
 MenuUtil={CreateContextMenu=function(_,build)
     options={}

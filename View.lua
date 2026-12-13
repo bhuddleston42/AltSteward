@@ -299,7 +299,16 @@ end
 
 function V:Refresh()
     if not self.window or not self.window:IsShown() then return end
-    local rows,characters=A.Query(self.tab,self.query,self.character)
+    local characters,hidden=A.VisibleCharacters()
+    self.characters,self.hidden=characters,hidden
+    local selected
+    local money=0
+    for _,c in ipairs(characters) do
+        money=money+(c.money or 0)
+        if c.guid==self.character then selected=c end
+    end
+    if self.character and not selected then self.character=nil;self.detail=nil;self.offset=0 end
+    local rows=A.Query(self.tab,self.query,self.character,characters)
     self.guildButton:SetShown(self.tab=="roster")
     if self.tab=="roster" then
         local keys,labels=A.GuildOptions(characters)
@@ -319,13 +328,11 @@ function V:Refresh()
     end
     self.rows=rows
     if self.offset>=#rows then self.offset=0 end
-    local selected
-    local money=0
-    for _,c in ipairs(characters) do money=money+(c.money or 0);if c.guid==self.character then selected=c end end
     self.summary:SetText(#characters.." recorded characters · "..A.Money(money))
+    self.bothFactions:SetChecked(A.BothFactions())
     self.filter:SetLabel(selected and selected.name or "All characters")
     self.locationButton:SetLabel(locations[self.location]);self.locationButton:SetShown(self.tab=="items")
-    self.restoreCharacter:SetShown(self.tab=="roster" and next(A.db.hiddenCharacters)~=nil)
+    self.restoreCharacter:SetShown(self.tab=="roster" and next(hidden)~=nil)
     for key,b in pairs(self.tabs) do if b.Pick then b.Pick(key==self.tab) end end
     self:PaintRows()
     local key=A.RowKey(self.detail)
@@ -382,6 +389,13 @@ function V:Create()
         A.SetCounts(not A.CountsEnabled())
     end)
     self.countToggle:SetPoint("TOPRIGHT",-54,-16)
+    local both=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
+    self.bothFactions=both
+    both:SetSize(24,24);both:SetPoint("TOPRIGHT",-160,-47)
+    local label=text(both,"body","VALUE")
+    label:SetPoint("LEFT",both,"RIGHT",3,0);label:SetText("Both factions")
+    both:SetHitRectInsets(0,-105,0,0)
+    both:SetScript("OnClick",function(b) A.SetBothFactions(b:GetChecked()) end)
     local x=22
     self.tabs={}
     local tabWidth=math.min(110,math.floor((f:GetWidth()-44-(#tabs-1)*8)/#tabs))
@@ -406,7 +420,7 @@ function V:Create()
     input:SetScript("OnEscapePressed",function(b) b:ClearFocus() end);self.search=input
     self.filter=button(f,"All characters",180,function(b)
         local keys,values={"all"},{all="All characters"}
-        for _,c in ipairs(A.Characters()) do keys[#keys+1]=c.guid;values[c.guid]=c.name end
+        for _,c in ipairs(self.characters) do keys[#keys+1]=c.guid;values[c.guid]=c.name end
         menu(b,keys,values,self.character or "all",function(key) self:SelectCharacter(key~="all" and key or nil) end)
     end);self.filter:SetPoint("TOPRIGHT",-202,-118)
     self.locationButton=button(f,"All locations",175,function(b)
@@ -415,7 +429,7 @@ function V:Create()
     end);self.locationButton:SetPoint("TOPRIGHT",-22,-118)
     self.restoreCharacter=button(f,"Restore character…",175,function(owner)
         local keys,values,counts={},{},{}
-        for guid,label in pairs(A.db.hiddenCharacters) do
+        for guid,label in pairs(self.hidden) do
             keys[#keys+1]=guid;values[guid]=label;counts[label]=(counts[label] or 0)+1
         end
         table.sort(keys,function(a,b)

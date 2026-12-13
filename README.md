@@ -4,6 +4,8 @@ Alt Steward keeps dated snapshots of your characters so you can find an item or 
 
 ![Character details, equipment and guild membership](https://media.forgecdn.net/attachments/2350/947/alt-steward-character-png.png)
 
+Alt Steward starts with your character’s faction on every tab. Check **Both factions** to include your other alts in search results, character and guild lists, gold totals, and item tooltips. Uncheck it to return to your faction. Each character remembers their choice. Shared account bank stock appears once in either view.
+
 ## Guild membership
 
 Open **Characters** and choose **All guilds** to filter by guild, **Unguilded** or **Guild not recorded**. Search by guild name or rank. Select a character to see the last observed rank and how old the observation is. Each character records their own membership when played. Older records stay separate from confirmed unguilded characters.

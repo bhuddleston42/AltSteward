@@ -8,3 +8,4 @@ lua5.1 tests/run.lua . guild
 lua5.1 tests/library-smoke.lua
 
 lua5.1 tests/run.lua . progress
+lua5.1 tests/run.lua . factions

@@ -42,7 +42,7 @@ local function build(now)
         return obs
     end
     local current=A.Read(UnitGUID,"player")
-    for _,c in ipairs(A.Characters()) do
+    for _,c in ipairs(A.VisibleCharacters()) do
         local live=c.guid==current and observe(A.CarriedBags(),true)
         result.rows[#result.rows+1]={name=c.name,bags=live or observe(A.Inventory(c,"bags")),
             bank=observe(A.Inventory(c,"bank")),mail=observe(A.Inventory(c,"mail"))}
