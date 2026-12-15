@@ -30,6 +30,15 @@ local function readSpell(info, line, id, overridden)
         rank = rankText and tonumber(rankText:match("(%d+)%D*$")), passive = info.isPassive or nil }
 end
 
+-- Record positive evidence with the spellbook so offline consumers do
+-- not have to inspect the current player's auras for another character.
+local function reagentEconomy(book,bank)
+    for _,id in ipairs({1225503,1262636,1262638,1262643,1262647,1262650,1262654,1262662}) do
+        if A.Read(book.IsSpellKnown,id,bank)==true or
+            A.Read(C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID,id) then return true end
+    end
+end
+
 local function readBook(previous)
     local book = C_SpellBook
     if not (book and book.GetNumSpellBookSkillLines and book.GetSpellBookSkillLineInfo
@@ -107,7 +116,7 @@ local function readBook(previous)
     end
     -- Forever lists lower ranks in their own player-bank slots. Preserve all
     -- those IDs, including passives. Profession slots follow the counted lines.
-    return { items = items, specGroup = group }
+    return { items = items, specGroup = group, reagentEconomy = reagentEconomy(book,bank) }
 end
 
 function A.CaptureLearnedSpells(previous)

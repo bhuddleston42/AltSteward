@@ -1,3 +1,7 @@
+## 0.8.1
+
+- Record which learned spells are active so Bag Steward can plan spell supplies for your alts.
+
 ## 0.8.0
 
 - All nine tabs and item tooltip totals default to the current character’s faction. Select **Both factions** on any tab to browse across factions. Each character remembers their own choice.

@@ -50,7 +50,7 @@ A broker is a small icon or live readout from an addon. Choose **Alt Steward** t
 
 - **Ellesmere UI** — In Data Bars, add a **Broker Plugin** block and choose the source.
 - **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.
-- **Standalone bars** — Try the new [Broker Warden](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
+- **Standalone bars** — Try [Broker Steward](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
 
 ## Support
 
