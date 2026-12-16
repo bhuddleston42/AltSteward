@@ -389,6 +389,10 @@ function V:Create()
         A.SetCounts(not A.CountsEnabled())
     end)
     self.countToggle:SetPoint("TOPRIGHT",-54,-16)
+    if A.ShowProfiles then
+        local profiles=button(f,"Profiles",104,A.ShowProfiles)
+        profiles:SetPoint("TOPRIGHT",-399,-16)
+    end
     local both=CreateFrame("CheckButton",nil,f,"UICheckButtonTemplate")
     self.bothFactions=both
     both:SetSize(24,24);both:SetPoint("TOPRIGHT",-160,-47)

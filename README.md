@@ -6,6 +6,12 @@ Alt Steward keeps dated snapshots of your characters so you can find an item or 
 
 Alt Steward starts with your character’s faction on every tab. Check **Both factions** to include your other alts in search results, character and guild lists, gold totals, and item tooltips. Uncheck it to return to your faction. Each character remembers their choice. Shared account bank stock appears once in either view.
 
+## Named settings profiles
+
+Open **Profiles** to save display preferences. Each character starts with a separate profile. Choose a profile under **Current profile** to share future edits. **Copy from** replaces the active settings once. Use **Save as** first if you want a separate copy. Switching profiles takes effect in game.
+
+Display settings only. Your roster, bags and hidden characters stay as they are.
+
 ## Guild membership
 
 Open **Characters** and choose **All guilds** to filter by guild, **Unguilded** or **Guild not recorded**. Search by guild name or rank. Select a character to see the last observed rank and how old the observation is. Each character records their own membership when played. Older records stay separate from confirmed unguilded characters.

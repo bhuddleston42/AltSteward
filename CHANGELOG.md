@@ -1,3 +1,7 @@
+## 0.9.0
+
+- Save named profiles for display preferences. Share future changes or copy settings once.
+
 ## 0.8.1
 
 - Record which learned spells are active so Bag Steward can plan spell supplies for your alts.
