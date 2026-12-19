@@ -387,7 +387,16 @@ events:SetScript("OnEvent",function(_,event,arg)
             if money then c.money,c.moneyAt=money,A.Now() end
             A.CaptureProgress(c,pending.quests,false)
             recordAbilities(c,false)
-            if c.gear then c.gear.profile=A.CaptureEquipmentProfile() end
+            -- Talent data can disappear during teardown. Keep the verified
+            -- in-world snapshot unless an actual change is waiting to flush.
+            if c.gear and (pending.talents or pending.gear or pending.spells) then
+                local profile=A.CaptureEquipmentProfile()
+                if pending.spells and not pending.talents and not pending.gear and c.gear.profile then
+                    c.gear.profile.trained=profile.trained
+                else
+                    c.gear.profile=profile
+                end
+            end
         end
         retryTickets={}
         pending.spells=nil;pending.talents=nil

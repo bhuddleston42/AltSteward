@@ -33,7 +33,9 @@ Mock.recipeIDs=ids;Mock.event("TRADE_SKILL_SHOW");Mock.drain()
 local oldLevel=c.level;Mock.level=0;Mock.event("PLAYER_LEVEL_UP");Mock.drain();eq(c.level,oldLevel,"unavailable zero level cannot erase captured level");Mock.level=20
 Mock.combat=true;local money=c.money;Mock.money=99999;Mock.event("PLAYER_MONEY");Mock.event("BAG_UPDATE_DELAYED");Mock.drain();eq(c.money,money,"scans defer during combat")
 Mock.combat=false;Mock.event("PLAYER_REGEN_ENABLED");Mock.drain();eq(c.money,99999,"deferred capture resumes")
+c.gear.profile.poise={key="FIRE"}
 Mock.event("PLAYER_LEAVING_WORLD");Mock.money=0;Mock.event("PLAYER_MONEY");Mock.drain();eq(c.money,99999,"teardown cannot erase gold")
+eq(c.gear.profile.poise and c.gear.profile.poise.key,"FIRE","logout preserves verified scale when traits are unavailable")
 Mock.event("PLAYER_ENTERING_WORLD");Mock.drain()
 ForeverRosterDB={ [Mock.guid]={name="Examplemage Kal",level=21,observedAt=Mock.now+20,professions="Tailoring 110/150",professionsAt=Mock.now+20},
  ["Player-1-two"]={name="Baraela Kal",class="WARLOCK",level=5,faction="Horde",observedAt=Mock.now},restedStandard20261128={characters={}}}

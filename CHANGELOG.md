@@ -1,3 +1,7 @@
+## 0.10.1
+
+- Record Poise weights when all talent points are in one branch and keep verified weights through logout. Visit each alt with Poise enabled to refresh its gear profile.
+
 ## 0.10.0
 
 - See recent characters, zones and recorded gold on the broker, including on realms with hidden names. Gear comparisons can now use the recipient’s saved Poise weights. Visit each alt with Poise enabled to record its scale.

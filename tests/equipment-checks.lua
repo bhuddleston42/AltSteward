@@ -126,6 +126,36 @@ Poise={ready=true,version="test",class=c.class,char=owner,
 Mock.guid,Mock.level=guid,c.level
 local captured=A.CaptureEquipmentProfile()
 check(captured.poise and captured.poise.key=="FIRE","manual Poise main with second scale")
+do
+    local ct,tr,readTalents=C_ClassTalents,C_Traits,A.CaptureLearnedTalents
+    owner.scale="auto"
+    Poise.Lower=string.lower
+    fire.match="fire"
+    Poise.Scales.List=function()return {fire} end
+    C_ClassTalents={GetActiveConfigID=function()return 10 end}
+    local rows={{traitNodeGroupID=2,currencyInfos={{spent=7}}}}
+    C_Traits={GetConfigInfo=function()return {treeIDs={11}} end,
+        GetGroupDisplayInfoByTreeID=function()return {{groupID=1,displayName="Arcane"},
+            {groupID=2,displayName="Fire"},{groupID=3,displayName="Frost"}} end,
+        GetGroupCurrencyInfo=function()return rows end}
+    local snapshot={configID=10,trees={{treeID=11,groupID=1,spent=0},
+        {treeID=11,groupID=2,spent=7},{treeID=11,groupID=3,spent=0}}}
+    A.CaptureLearnedTalents=function()return snapshot end
+    local function auto()return A.CaptureEquipmentProfile().poise end
+    check(auto() and auto().key=="FIRE","single populated branch verified by purchased ranks")
+    snapshot.configID=9
+    check(not auto(),"wrong configuration")
+    snapshot.configID=10
+    snapshot.trees[3].spent=1
+    check(not auto(),"missing populated branch")
+    snapshot.trees[3].spent=7
+    rows[2]={traitNodeGroupID=3,currencyInfos={{spent=7}}}
+    check(not auto(),"equally populated branches")
+    snapshot=nil
+    check(not auto(),"missing or staged talent data")
+    C_ClassTalents,C_Traits,A.CaptureLearnedTalents=ct,tr,readTalents
+    owner.scale="FIRE"
+end
 Mock.guid,Mock.level=sender,level
 Poise.char={scale="FROST"}
 weights.INTELLECT,weights.STAMINA=4,.1

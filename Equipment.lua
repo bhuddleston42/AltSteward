@@ -26,8 +26,23 @@ local function clearTree(p,main)
     for i,g in ipairs(groups) do ids[i]=g.groupID end
     if #ids<3 then return false end
     local points={}
-    for _,g in ipairs(C_Traits.GetGroupCurrencyInfo(id,ids)) do
-        points[g.traitNodeGroupID]=N(g.currencyInfos[1].spent)
+    local currencies=C_Traits.GetGroupCurrencyInfo(id,ids)
+    for _,g in ipairs(currencies) do
+        local n=N(g.currencyInfos[1].spent)
+        if not n or n<0 or points[g.traitNodeGroupID] then return false end
+        points[g.traitNodeGroupID]=n
+    end
+    -- Forever can omit branches with no purchases. Only accept omissions
+    -- confirmed by a complete, unstaged read of the same talent configuration.
+    if #currencies<#ids then
+        local snapshot=A.CaptureLearnedTalents()
+        if not snapshot or snapshot.configID~=id then return false end
+        for _,branch in ipairs(snapshot.trees) do
+            if branch.treeID==tree then
+                if (points[branch.groupID] or 0)~=branch.spent then return false end
+                points[branch.groupID]=branch.spent
+            end
+        end
     end
     local most,index=0
     for i,key in ipairs(ids) do
@@ -71,7 +86,7 @@ local function capturePoise(p)
         or main.key=="NONE" or p.Scales:Active()~=main then return end
     local choice=p.char.scale
     if choice=="auto" then
-        if not clearTree(p,main) then return nil,"Choose a main scale in Poise" end
+        if not R(clearTree,p,main) then return nil,"Choose a main scale in Poise" end
     elseif choice~=main.key then return end
     -- These already include this character's talents, level and custom edits.
     local weights=numericCopy(p.Scales:Weights())
