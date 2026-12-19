@@ -58,6 +58,10 @@ A broker is a small icon or live readout from an addon. Choose **Alt Steward** t
 - **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.
 - **Standalone bars** — Try [Broker Steward](https://github.com/bhuddleston42/BrokerWarden), Titan Panel or Bazooka. One display is enough.
 
+## UI support
+
+Your character roster picks up **Daylight** controls and colors or **ForeverForge** panels and fonts automatically. Bank alts can use the full roster with the standard **Blizzard UI**. The **Profiles** window also supports **Ellesmere UI**.
+
 ## Support
 
 Report reproducible problems through this repository's Issues tab. Include the addon version, client version and relevant error text.
