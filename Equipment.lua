@@ -17,6 +17,93 @@ local relicClass = {[7]="PALADIN",[8]="DRUID",[9]="SHAMAN"}
 local manaClass = {PALADIN=true,HUNTER=true,SHAMAN=true,DRUID=true,MAGE=true,PRIEST=true,WARLOCK=true}
 local meleeClass = {WARRIOR=true,PALADIN=true,HUNTER=true,SHAMAN=true,ROGUE=true,DRUID=true}
 
+-- Poise's Main() can also be a leveling default or the first tied tree.
+-- Require a unique, positive lead and agreement with the live main scale.
+local function clearTree(p,main)
+    local id=C_ClassTalents.GetActiveConfigID()
+    local tree=C_Traits.GetConfigInfo(id).treeIDs[1]
+    local groups,ids=C_Traits.GetGroupDisplayInfoByTreeID(tree),{}
+    for i,g in ipairs(groups) do ids[i]=g.groupID end
+    if #ids<3 then return false end
+    local points={}
+    for _,g in ipairs(C_Traits.GetGroupCurrencyInfo(id,ids)) do
+        points[g.traitNodeGroupID]=N(g.currencyInfos[1].spent)
+    end
+    local most,index=0
+    for i,key in ipairs(ids) do
+        local n=points[key]
+        if not n then return false end
+        if n>most then most,index=n,i elseif n==most then index=nil end
+    end
+    if not index or most==0 then return false end
+    local name=p.Lower(groups[index].displayName)
+    local found
+    for _,s in ipairs(p.Scales:List()) do
+        if (s.match and name:find(s.match,1,true)) or (s.localMatch and name:find(s.localMatch,1,true)) then
+            if found then return false end
+            found=s
+        end
+    end
+    -- Poise defaults Feral to Cat, but Bear uses the same talent tree.
+    return not (p.class=="DRUID" and main.key=="FERAL_CAT")
+        and ((found and found==main) or (not found and main.tab==index))
+end
+
+local function numericCopy(t)
+    local out={}
+    for k,v in pairs(t) do
+        if type(k)~="string" or not N(v) then return end
+        out[k]=v
+    end
+    return out
+end
+
+local function overrides(p,class,key)
+    return (p.db.weights[class] or {})[key] or {}
+end
+
+local function capturePoise(p)
+    if not (p and p.ready and p.version) then return end
+    local guid,level=UnitGUID("player"),N(UnitLevel("player"))
+    local _,class=UnitClass("player")
+    local main=p.Scales:Main()
+    if not guid or not level or level<1 or class~=p.class or p.db.chars[guid]~=p.char
+        or main.key=="NONE" or p.Scales:Active()~=main then return end
+    local choice=p.char.scale
+    if choice=="auto" then
+        if not clearTree(p,main) then return nil,"Choose a main scale in Poise" end
+    elseif choice~=main.key then return end
+    -- These already include this character's talents, level and custom edits.
+    local weights=numericCopy(p.Scales:Weights())
+    local custom=numericCopy(overrides(p,class,main.key))
+    if not weights or not next(weights) or not custom then return end
+    return {guid=guid,class=class,level=level,key=main.key,name=main.name,choice=choice,
+        version=p.version,revision=p.defaultsRevision,weights=weights,custom=custom}
+end
+
+local function currentPoise(c,s,p)
+    if not (p and p.ready and p.Stats and p.Stats.Get and p.Scales and p.Scales.Score
+        and s and s.guid==c.guid and s.class==c.class and s.level==c.level
+        and s.version==p.version and s.revision==p.defaultsRevision and next(s.weights)) then return end
+    local owner=p.db.chars[c.guid]
+    if not owner or owner.class~=c.class or owner.scale~=s.choice then return end
+    local live=overrides(p,c.class,s.key)
+    for k,v in pairs(live) do if s.custom[k]~=v then return end end
+    for k,v in pairs(s.custom) do if live[k]~=v then return end end
+    return s
+end
+
+function A.EquipmentAdviceLabel(c)
+    local profile=c.gear and c.gear.profile or {}
+    local s=R(currentPoise,c,profile.poise,Poise)
+    if s then return "Gear · Poise · "..s.name end
+    if profile.scale and R(PawnIsReady) and PawnCommon and PawnCommon.Scales and PawnCommon.Scales[profile.scale] then
+        return "Gear · Pawn · "..profile.scale
+    end
+    if Poise then return profile.poiseHint or "Gear · Log in with Poise to refresh" end
+    return "Gear · Basic stat comparison"
+end
+
 -- One visible scale records an unambiguous player choice. Pawn's scoring API can
 -- evaluate that same scale for its owner without selecting it on the sender.
 function A.CaptureEquipmentProfile()
@@ -36,6 +123,7 @@ function A.CaptureEquipmentProfile()
             end
         end
     end
+    profile.poise,profile.poiseHint=R(capturePoise,Poise)
     return profile
 end
 
@@ -238,7 +326,7 @@ local function pawnScore(f,scale,pool)
     return group[f.link] or nil
 end
 
--- Without a recorded Pawn scale, accept only improvements that give up no
+-- Without a reliable scale, accept only improvements that give up no
 -- measured stat, and require the positive difference to benefit this class.
 local function useful(stat,c,loc)
     if stat=="ITEM_MOD_INTELLECT_SHORT" or stat=="ITEM_MOD_SPIRIT_SHORT" or stat=="ITEM_MOD_SPELL_POWER_SHORT"
@@ -258,17 +346,45 @@ local function keepsEffects(f,old)
     return true
 end
 
-local function compare(f,old,other,c,pool)
+-- Score only the parts of Poise's calculation that are independent of the
+-- current player's hands, set bonuses and hit cap. Never switch active scales.
+local function poiseScore(f,s,hand)
+    local info=Poise.Stats:Get(f.link)
+    if not info or info.id~=f.id or info.equipLoc~=f.loc or type(info.stats)~="table"
+        or info.set or info.setLoading or info.skills or info.meleeDamage or info.rangedDamage
+        or info.stats.HIT or next(info.unread or {}) then return end
+    if f.classID==2 then
+        if not N(info.dps) or not N(info.speed) or not N(info.hit) then return end
+    elseif not next(info.stats) then return end
+    for _,v in pairs(info.stats) do if not N(v) then return end end
+    -- Reject a partially loaded tooltip, even if it already contains armor.
+    for k,v in pairs(f.stats or {}) do
+        local stat=k:match("^ITEM_MOD_(%u+)_SHORT$")
+        if (stat=="STAMINA" or stat=="AGILITY" or stat=="INTELLECT" or stat=="STRENGTH" or stat=="SPIRIT")
+            and info.stats[stat]~=v then return end
+    end
+    local context={Weights=function() return s.weights end}
+    return N(Poise.Scales.Score(context,info,hand))
+end
+
+local function compare(f,old,other,c,pool,slot)
     if not keepsEffects(f,old) or not keepsEffects(f,other) then return end
-    local scale=c.gear.profile and c.gear.profile.scale
-    local score=pawnScore(f,scale,pool)
+    local profile=c.gear.profile or {}
+    local s=R(currentPoise,c,profile.poise,Poise)
+    local label=s and ("Poise "..s.name) or "Pawn"
+    local function value(item,hand)
+        if not item then return 0 end
+        if s then return R(poiseScore,item,s,hand) end
+        return pawnScore(item,profile.scale,pool)
+    end
+    local hand=slot==17 and "off" or "main"
+    local score=value(f,hand)
     if score~=nil then
         if score<=0 then return end
-        local was=old and pawnScore(old,scale,pool) or 0
-        local also=other and pawnScore(other,scale,pool) or 0
+        local was,also=value(old,hand),value(other,"off")
         if old and (not was or was<=0) or other and (not also or also<=0) then return end
         if score<=was+also then return end
-        return (score-was-also)/math.max(1,was+also),("Pawn +%.1f"):format(score-was-also)
+        return (score-was-also)/math.max(1,was+also),("%s +%.1f"):format(label,score-was-also)
     end
     if other then return end -- two slots require comparable scores
     if old and (old.classID~=f.classID or (old.loc=="INVTYPE_2HWEAPON")~=(f.loc=="INVTYPE_2HWEAPON")
@@ -276,6 +392,7 @@ local function compare(f,old,other,c,pool)
     if type(f.stats)~="table" or old and type(old.stats)~="table" then return end
     if f.classID==2 and (not N(f.stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT) or old and
         not N(old.stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT)) then return end
+    if old and not next(old.stats) then return end
     local before=old and old.stats or {}
     for stat,v in pairs(before) do
         if not N(v) or (f.stats[stat] or 0)<v then return end
@@ -315,7 +432,7 @@ function A.EquipmentUpgradeSlots(item, pool)
                     (slot~=17 or (not main or mainFacts and mainFacts.loc~="INVTYPE_2HWEAPON")) and
                     (slot~=17 or f.classID~=2 or r.trained[674] or old and old.classID==2)
                 if eligible then
-                    local gain,reason=compare(f,old,other,c,pool)
+                    local gain,reason=compare(f,old,other,c,pool,slot)
                     if gain then
                         local previous=old and old.link
                         out[#out+1]={kind="equipment",guid=c.guid,name=c.name,slot=slot,slotName=slotNames[slot],

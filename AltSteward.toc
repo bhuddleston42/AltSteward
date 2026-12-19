@@ -2,7 +2,7 @@
 ## Title: Alt Steward
 ## Notes: Search your characters, guilds, learned spells, talents, equipped bags, inventories, gear, recipes, reputations and lockouts.
 ## Author: Baraius
-## Version: 0.9.0
+## Version: 0.10.0
 ## OptionalDeps: DaylightUI, ForeverForge, ForeverForge_UI, ForeverRoster, ForeverRested_LDB, RXPGuides, ZygorGuidesViewerForever
 ## SavedVariables: AltStewardDB, AltStewardProfilesDB
 ## IconTexture: Interface\Icons\INV_Misc_Book_09

@@ -33,7 +33,9 @@ Counts start enabled. Click **Tooltip counts** in Alt Steward or use `/as counts
 - To clean up an old roster entry, select the character under **Characters**, click **Hide character**, and confirm the name. Hidden characters are excluded from account totals, searches and alt upgrade suggestions. **Restore character…** brings them back.
 - Open **/as bags** to see each character’s equipped bag names, capacities and empty bag slots. Older Daylight snapshots can supply sizes before the character is played again. Bag Steward can use these records to recommend a spare bag for a particular alt.
 - After Mail Steward successfully sends a recommended bag, other characters see that slot as covered. A recorded upgrade clears the reservation. Unclaimed deliveries age out after 30 days.
-- Bag Steward and Mail Steward can also use recorded equipment to offer an upgrade directly to a named alt. Comparisons use the actual item links and recipient slots, including both rings, both trinkets, weapons and off-hands. A character's single visible Pawn scale can score tradeoffs. Without a scale, a recommendation requires a usable empty slot or an improvement in relevant stats with no measured stat loss. A lost proc, set bonus, unverified requirement or missing item data can withhold a recommendation.
+- Bag Steward, Mail Steward and Profession Steward use recorded equipment to suggest upgrades for specific alts. Each comparison checks the actual slots, including both rings, both trinkets and both hands. A lost effect, unverified requirement or incomplete item data can withhold a suggestion.
+- For **Poise**, play each alt once with both addons enabled. **Characters** shows the scoring source above the equipment. Alt Steward saves the main scale’s effective weights, including level, talents and custom edits. Extra tracked scales are fine. For tied or unspent trees, or to distinguish Feral Cat and Bear, choose a main scale in Poise on that alt. Revisit the alt after a Poise update or a change to shared weights.
+- With no usable Poise profile, a single visible **Pawn** scale can score tradeoffs. Otherwise, suggestions require an empty usable slot or a gain without a measured stat loss. Offline Poise comparisons skip effects that depend on hit caps, weapon skills, flat swing damage or set bonuses.
 - The first visit on this build records known weapon proficiencies and empty gear slots. Older snapshots still support occupied-slot comparisons. Confirmed deliveries reserve the recipient's slot until the item is observed equipped or the mail expires.
 - Inspect equipment, gold, rested XP, professions, learned recipes and ingredients.
 - Search learned spell ranks and committed active-build talents.
@@ -52,7 +54,7 @@ For **WoW: Forever**. This first public version focuses on search and inspection
 
 ## What's a broker?
 
-A broker is a small icon or live readout from an addon. Choose **Alt Steward** to open your character roster.
+A broker is a small icon or live readout from an addon. Hover over **Alt Steward** for last known gold and recent characters on this realm with your faction filter. Click to open the roster.
 
 - **Ellesmere UI** — In Data Bars, add a **Broker Plugin** block and choose the source.
 - **Daylight** — Pick the broker for a **Data Texts** slot in the Info Panel.

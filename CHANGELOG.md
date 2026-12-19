@@ -1,3 +1,7 @@
+## 0.10.0
+
+- See recent characters, zones and recorded gold on the broker, including on realms with hidden names. Gear comparisons can now use the recipient’s saved Poise weights. Visit each alt with Poise enabled to record its scale.
+
 ## 0.9.0
 
 - Save named profiles for display preferences. Share future changes or copy settings once.

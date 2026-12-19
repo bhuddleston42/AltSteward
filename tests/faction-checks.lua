@@ -1,6 +1,10 @@
 local A,V=TestAddon,TestAddon.View
 local checks=0
 local function check(ok,label) assert(ok,label);checks=checks+1 end
+local broker
+LibStub=function(name)
+    if name=="LibDataBroker-1.1" then return {NewDataObject=function(_,_,obj)broker=obj end} end
+end
 Mock.event("ADDON_LOADED","AltSteward");Mock.event("PLAYER_LOGIN");Mock.event("PLAYER_ENTERING_WORLD");Mock.drain()
 local player=Mock.guid
 local other="Player-test-horde"
@@ -53,4 +57,36 @@ check(#V.characters==1 and V.characters[1].guid==other,"unknown faction cannot m
 Mock.guid=player;faction="Alliance";V:Refresh()
 check(V.bothFactions:GetChecked(),"returning character retains its own opt-in")
 toggle(false);checkTabs(false)
+-- Forever returns an empty realm name even after character data loads.
+GetRealmName=function()return "" end
+A.CurrentRuleset=function()return "PvE" end
+local function record(side,rules)
+    return {name="Example",realm="",faction=side,ruleset=rules,money=10000}
+end
+A.db.characters={
+    [player]=record("Alliance","PvE"),
+    ["Player-1-legacy"]=record("Alliance",nil),
+    ["Player-1-hidden"]=record("Alliance","PvE"),
+    ["Player-1-other"]=record("Horde","PvE"),
+    ["Player-1-pvp"]=record("Alliance","PvP"),
+    ["Player-2-elsewhere"]=record("Alliance","PvE"),
+    ["Player-unknown-id"]=record("Alliance","PvE")
+}
+A.db.hiddenCharacters["Player-1-hidden"]="Example"
+local function hover()
+    local tip={AddLine=function(self,s)self[s]=true end,AddDoubleLine=function(self,k,v) self[k]=v end}
+    broker.OnTooltipShow(tip)
+    return tip
+end
+local tip=hover()
+check(tip["Your faction · PvE"]=="2 characters","empty realm uses GUID, excludes other realms, rulesets and hidden alts")
+check(tip["Last known gold"]==A.Money(20000),"only matching gold included")
+A.db.options.bothFactions[player]=true
+check(hover()["Both factions · PvE"]=="3 characters","both factions stays within the realm")
+GetRealmName=function()return nil end
+A.CurrentRuleset=function()return nil end
+A.db.characters["Player-1-pvp"]=nil
+check(hover()["Both factions"]=="3 characters","no blank separator when no name or ruleset")
+Mock.guid=nil
+check(hover()["Waiting for character information."],"no false zero while character is loading")
 print(checks.." faction filter checks passed")

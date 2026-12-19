@@ -119,13 +119,13 @@ local function stat(self,label,value,kind)
         line.hit:SetScript("OnLeave",function() GameTooltip:Hide() end)
         self.statPool[i]=line
     end
-    local step=self.detail and self.detail.kind=="character" and 35 or 43
+    local step=self.detail and self.detail.kind=="character" and 32 or 43
     line.label:ClearAllPoints();line.label:SetPoint("TOPLEFT",16,-68-(i-1)*step)
     line.label:SetText(label);line.label:Show()
     line.value:ClearAllPoints();line.value:SetPoint("TOPLEFT",16,-85-(i-1)*step);line.value:SetWidth(self.detailPanel:GetWidth()-32)
     local wrap=label=="Reagents" or label=="Objectives"
     line.value:SetText(value or "Not recorded");line.value:SetWordWrap(wrap);line.value:SetJustifyV("TOP");tint(line.value,kind or "VALUE");line.value:Show()
-    line.value:SetHeight(wrap and (label=="Objectives" and 252 or 120) or (step==35 and 18 or 22))
+    line.value:SetHeight(wrap and (label=="Objectives" and 252 or 120) or (step==32 and 18 or 22))
     line.hit:Show()
     self.stats[i]=line
 end
@@ -134,7 +134,7 @@ function V:Details(row)
     self.detail=row;self.stats={}
     for _,line in ipairs(self.statPool) do line.label:Hide();line.value:Hide();line.hit:Hide() end
     for _,icon in ipairs(self.gearPool) do icon:Hide() end
-    self.browse:Hide();self.craft:Hide();self.hideCharacter:Hide()
+    self.browse:Hide();self.craft:Hide();self.hideCharacter:Hide();self.gearAdvice:Hide()
     self.detailTitle:SetWidth(278)
     if not row then
         self.detailTitle:SetText("Your account, at a glance")
@@ -167,6 +167,8 @@ function V:Details(row)
         self.browse:Show();self.craft:Show()
         self.browse:SetScript("OnClick",function() self.tab="items";self.location="all";self.search:SetText("");self:SelectCharacter(c.guid) end)
         self.craft:SetScript("OnClick",function() self.tab="recipes";self.search:SetText("");self:SelectCharacter(c.guid) end)
+        self.gearAdvice:SetText(A.EquipmentAdviceLabel(c))
+        self.gearAdvice:Show()
         local gear=A.Inventory(c,"gear")
         for i,item in ipairs(gear and gear.items or {}) do
             local icon=self.gearPool[i]
@@ -491,6 +493,8 @@ function V:Create()
         StaticPopup_Show(key,c.name.." (level "..(c.level or "?").." "..(c.class or "?")..")",nil,c.guid)
     end)
     self.hideCharacter:SetPoint("TOPRIGHT",-12,-9)
+    self.gearAdvice=text(self.detailPanel,"small","LABEL")
+    self.gearAdvice:SetPoint("TOPLEFT",16,-264);self.gearAdvice:SetWidth(278);self.gearAdvice:SetWordWrap(false)
     self.statPool,self.gearPool={},{}
     self.browse=button(self.detailPanel,"Browse items",132,function() end);self.browse:SetPoint("BOTTOMLEFT",14,12)
     self.craft=button(self.detailPanel,"Recipes",132,function() end);self.craft:SetPoint("BOTTOMRIGHT",-14,12)

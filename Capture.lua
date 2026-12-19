@@ -6,6 +6,7 @@ local queued, pending, generation = false, {}, 0
 local events = CreateFrame("Frame")
 local abilityReaders = { spells=A.CaptureLearnedSpells, talents=A.CaptureLearnedTalents }
 local retryTickets = {}
+local watchingPoise
 
 local function recordAbilities(c, allowRetry)
     for key, read in pairs(abilityReaders) do
@@ -362,6 +363,12 @@ end
 events:SetScript("OnEvent",function(_,event,arg)
     if event=="ADDON_LOADED" then if arg=="AltSteward" then A.Init() end;return end
     if event=="PLAYER_ENTERING_WORLD" then
+        if Poise and Poise.On and watchingPoise~=Poise then
+            watchingPoise=Poise
+            R(Poise.On,Poise,"REFRESH",function()
+                if inWorld then A.Schedule("gear") end
+            end)
+        end
         inWorld=true;raidReady=false;questReady=false;generation=generation+1
         retryTickets={}
         A.Schedule("spells");A.Schedule("talents")

@@ -104,6 +104,43 @@ PawnGetAllScalesEx=function()return {{Name="Fire",IsVisible=true}}end
 check(A.CaptureEquipmentProfile().scale=="Fire","capture one explicitly visible recipient scale")
 PawnGetAllScalesEx=function()return {{Name="Fire",IsVisible=true},{Name="Frost",IsVisible=true}}end
 check(not A.CaptureEquipmentProfile().scale,"multiple visible scales ambiguous")
+-- Poise is optional. Never select the alt's scale on the sender or combine
+-- one provider's candidate with another provider's incumbent.
+local sender,level=Mock.guid,Mock.level
+local owner={class=c.class,scale="FIRE",second="FROST"}
+local fire={key="FIRE",name="Fire"}
+local weights={INTELLECT=.5,STAMINA=1}
+local edits={STAMINA=1}
+Poise={ready=true,version="test",class=c.class,char=owner,
+    db={chars={[guid]=owner},weights={MAGE={FIRE=edits}}},
+    Scales={Main=function()return fire end,Active=function()return fire end,
+        Weights=function()return weights end,
+        Score=function(self,info)
+            local w=self:Weights()
+            return (info.stats.INTELLECT or 0)*w.INTELLECT+(info.stats.STAMINA or 0)*w.STAMINA
+        end},
+    Stats={Get=function(_,link)
+        local v=item(link)
+        return {id=v.id,equipLoc=v.loc,stats={INTELLECT=v.stats[int],STAMINA=v.stats[stam]}}
+    end}}
+Mock.guid,Mock.level=guid,c.level
+local captured=A.CaptureEquipmentProfile()
+check(captured.poise and captured.poise.key=="FIRE","manual Poise main with second scale")
+Mock.guid,Mock.level=sender,level
+Poise.char={scale="FROST"}
+weights.INTELLECT,weights.STAMINA=4,.1
+c.gear.profile=captured
+u=offers(robe)[1]
+check(u and u.reason:find("Poise Fire",1,true) and Poise.char.scale=="FROST","recipient weights survive sender login")
+edits.STAMINA=.1
+check(#offers(robe)==0,"custom weights changed since capture")
+edits.STAMINA=1
+c.gear.profile.scale="Fire"
+local get=Poise.Stats.Get
+Poise.Stats.Get=function(self,link)if link~=old.link then return get(self,link)end end
+check(#offers(robe)==0,"no zero or Pawn substitution for unavailable Poise incumbent")
+Poise=nil
+check(offers(robe)[1].reason:find("Pawn",1,true),"Pawn when Poise is absent")
 c.gear.profile.scale=nil;robe.stats={[int]=4}
 c.bags.items={{id=robe.id}}
 check(#offers(robe)==0,"already carried by recipient")
