@@ -73,8 +73,12 @@ A.db.characters={
     ["Player-unknown-id"]=record("Alliance","PvE")
 }
 A.db.hiddenCharacters["Player-1-hidden"]="Example"
-local function hover()
-    local tip={AddLine=function(self,s)self[s]=true end,AddDoubleLine=function(self,k,v) self[k]=v end}
+local function hover(hasTitle)
+    local tip={rows={},NumLines=function() return hasTitle and 1 or 0 end,
+        AddLine=function(self,s)self[s]=true end,AddDoubleLine=function(self,k,v,...)
+            self[k]=v
+            table.insert(self.rows,{k,v,...})
+        end}
     broker.OnTooltipShow(tip)
     return tip
 end
@@ -89,4 +93,25 @@ A.db.characters["Player-1-pvp"]=nil
 check(hover()["Both factions"]=="3 characters","no blank separator when no name or ruleset")
 Mock.guid=nil
 check(hover()["Waiting for character information."],"no false zero while character is loading")
+Mock.guid=player
+RAID_CLASS_COLORS={MAGE={r=.2,g=.8,b=1}}
+local roster={}
+A.VisibleCharacters=function() return roster end
+for i=1,6 do
+    roster[i]={guid="Player-1-"..i,name="Alt"..i,class=i==1 and "MAGE" or nil,
+        level=i==1 and 1 or 23,observedAt=20-i,money=10000,zone="Zone"..i}
+end
+tip=hover(true)
+check(not tip["Alt Steward"] and tip.Character=="Zone","honor host title and label columns")
+check(tip.rows[4][1]:match("^Alt1 ") and tip.rows[4][1]:find("(1)",1,true) and tip.rows[4][3]==.2,"name first with class color and trailing level")
+check(tip.rows[9][1]:match("^Alt6 ") and tip.rows[9][2]=="Zone6" and tip.rows[9][3]==1,"six visible rows even without class data")
+check(tip["Left-click"]=="Close Alt Steward","compact action follows window state")
+V.window:Hide()
+for i=7,9 do roster[i]={guid="Player-1-"..i,name="Alt"..i,observedAt=20-i,money=10000} end
+tip=hover()
+check(tip["1 more character"] and tip["Last known gold"]==A.Money(90000) and tip.rows[11][2]=="Unknown zone","bounded recent list with total across roster")
+check(tip["Left-click"]=="Open Alt Steward","open hint when hidden")
+local simple={}
+broker.OnTooltipShow({AddLine=function(_,s)simple[s]=true end})
+check(simple["Click to open Alt Steward"],"single-column fallback")
 print(checks.." faction filter checks passed")

@@ -9,3 +9,4 @@ lua5.1 tests/library-smoke.lua
 
 lua5.1 tests/run.lua . progress
 lua5.1 tests/run.lua . factions
+lua5.1 tests/run.lua . gold

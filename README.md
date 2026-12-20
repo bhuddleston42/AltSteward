@@ -54,6 +54,10 @@ For **WoW: Forever**. This first public version focuses on search and inspection
 
 ## What's a broker?
 
+For a compact balance, choose **Alt Steward Gold** in **Daylight → Info Panel → Data Texts** or in your broker display. It shows whole gold, switching to silver or copper below one gold. Hover for the exact balance, session gain or loss and last known balances across both factions on this realm and ruleset. The gold display excludes hidden characters and works independently of the roster’s faction filter. Left-click to open bags or right-click for Alt Steward.
+
+Log in once on each alt with Alt Steward enabled to refresh its balance. An asterisk marks a saved Daylight balance. Characters awaiting a fresh reading are excluded from the recorded total.
+
 A broker is a small icon or live readout from an addon. Hover over **Alt Steward** for last known gold and recent characters on this realm with your faction filter. Click to open the roster.
 
 - **Ellesmere UI** — In Data Bars, add a **Broker Plugin** block and choose the source.

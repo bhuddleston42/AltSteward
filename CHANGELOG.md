@@ -1,3 +1,7 @@
+## 0.11.0
+
+- Choose Alt Steward Gold for your balance, session change and realm total across both factions. Logging out no longer replaces a recorded balance with zero. Log in on each alt to refresh its balance. The roster tooltip shows class colors, levels and locations.
+
 ## 0.10.1
 
 - Record Poise weights when all talent points are in one branch and keep verified weights through logout. Visit each alt with Poise enabled to refresh its gear profile.

@@ -6,7 +6,7 @@ function A.Changed()
     C_Timer.After(.1,function() refreshPending=nil;A.View:Refresh() end)
 end
 
-local function rosterSummary(tip)
+function A.RealmRoster(characters)
     local realm,ruleset=A.Read(GetRealmName),A.CurrentRuleset()
     if not realm or not realm:find("%S") then realm=nil end
     -- Forever can return an empty name. As in MailRecipients, identify the
@@ -14,11 +14,10 @@ local function rosterSummary(tip)
     local guid=A.Read(UnitGUID,"player")
     local realmID=guid and guid:match("^Player%-(%d+)%-")
     if not realm and not realmID then
-        tip:AddLine("Waiting for character information.",.8,.85,.9)
         return
     end
-    local roster,total,known={},0,0
-    for _,c in ipairs(A.VisibleCharacters()) do
+    local roster={}
+    for _,c in ipairs(characters) do
         local otherID=c.guid:match("^Player%-(%d+)%-")
         local named=realm and c.realm and c.realm:find("%S")
         local sameRealm
@@ -26,8 +25,20 @@ local function rosterSummary(tip)
         elseif realmID then sameRealm=realmID==otherID end
         if sameRealm and (not ruleset or not c.ruleset or c.ruleset==ruleset) then
             roster[#roster+1]=c
-            if A.Number(c.money) then total=total+c.money;known=known+1 end
         end
+    end
+    return roster, realm, ruleset
+end
+
+local function rosterSummary(tip)
+    local roster,realm,ruleset=A.RealmRoster(A.VisibleCharacters())
+    if not roster then
+        tip:AddLine("Waiting for character information.",.8,.85,.9)
+        return
+    end
+    local total,known=0,0
+    for _,c in ipairs(roster) do
+        if A.Number(c.money) then total=total+c.money;known=known+1 end
     end
     table.sort(roster,function(a,b)
         local x,y=a.observedAt or 0,b.observedAt or 0
@@ -42,10 +53,19 @@ local function rosterSummary(tip)
         local label=known==#roster and "Last known gold" or ("Last known gold · "..known.." recorded")
         tip:AddDoubleLine(label,A.Money(total),1,1,1,1,.82,.28)
     end
-    for i=1,math.min(4,#roster) do
+    local shown=math.min(8,#roster)
+    if shown==0 then return end
+    tip:AddLine(" ")
+    tip:AddDoubleLine("Character","Zone",.4,.85,1,.4,.85,1)
+    for i=1,shown do
         local c=roster[i]
-        tip:AddDoubleLine((c.level or "?").."  "..c.name,(c.location and c.location.zone) or c.zone or "Unknown zone",1,1,1,.8,.85,.9)
+        local color=RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
+        local name=c.name.." |cffaaaaaa("..(c.level or "?")..")|r"
+        local zone=(c.location and c.location.zone) or c.zone or "Unknown zone"
+        tip:AddDoubleLine(name,zone,color and color.r or 1,color and color.g or 1,color and color.b or 1,.8,.85,.9)
     end
+    local more=#roster-shown
+    if more>0 then tip:AddLine(more==1 and "1 more character" or more.." more characters",.75,.75,.75) end
 end
 
 local function command(input)
@@ -77,18 +97,26 @@ events:SetScript("OnEvent",function(_,event)
     if event=="PLAYER_LOGIN" then
         A.Init()
         A.InstallCounts()
+        local me
         local p=DaylightUI and DaylightUI.API
         if p and p.major==1 and p.For then
-            local me=p.For("AltSteward")
+            me=p.For("AltSteward")
             if me and me.RegisterCommand then me.RegisterCommand("alts",command,"Search and view Alt Steward's account roster") end
         end
         local lib=LibStub and LibStub("LibDataBroker-1.1",true)
+        A.RegisterGold(me,lib)
         if lib then lib:NewDataObject("Alt Steward",{type="launcher",text="Alt Steward",label="Alt Steward",
             icon="Interface\\Icons\\INV_Misc_Book_09",OnClick=function() A.View:Toggle() end,
             OnTooltipShow=function(tip)
                 if not tip.NumLines or tip:NumLines()==0 then tip:AddLine("Alt Steward") end
-                if tip.AddDoubleLine then rosterSummary(tip) end
-                tip:AddLine("Click to search your characters, items, recipes, spells and talents.",1,1,1)
+                local open=A.View.window and A.View.window:IsShown()
+                if tip.AddDoubleLine then
+                    rosterSummary(tip)
+                    tip:AddLine(" ")
+                    tip:AddDoubleLine("Left-click",open and "Close Alt Steward" or "Open Alt Steward",.8,.8,.8,1,1,1)
+                else
+                    tip:AddLine(open and "Click to close Alt Steward" or "Click to open Alt Steward",1,1,1)
+                end
             end}) end
     else A.Changed() end
 end)

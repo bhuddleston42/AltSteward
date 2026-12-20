@@ -1,5 +1,5 @@
 local _, A = ...
-A.VERSION = "0.10.1"
+A.VERSION = "0.11.0"
 
 function A.Number(value)
     if issecretvalue and issecretvalue(value) then return end
@@ -82,6 +82,11 @@ local function collectCharacters(forDisplay)
             local row = rows[guid] or {}
             local identity = shallow(row)
             for k, v in pairs(record) do row[k] = v end
+            -- Older versions could record zero during logout. Treat those
+            -- readings as unknown until the next in-world observation.
+            if row.money==0 and row.moneyAt and not row.moneyVerified then
+                row.money,row.moneyAt=nil,nil
+            end
             if record.skills then row.skillsAt=record.skillsAt or record.professionsAt end
             if (identity.observedAt or 0) > (record.observedAt or 0) then
                 for _,k in ipairs({"name","class","race","faction","realm","level","observedAt"}) do
@@ -111,7 +116,11 @@ local function collectCharacters(forDisplay)
             end
             rows[guid].daylightInventory = latest
             rows[guid].ruleset = rows[guid].ruleset or record.ruleset
-            if not A.Number(rows[guid].money) and A.Number(inv.money) then rows[guid].money = inv.money end
+            local row = rows[guid]
+            if A.Number(inv.money) and (not A.Number(row.money) or
+                (row.moneyFromInventory and (A.Number(inv.time) or 0) > (row.moneyAt or 0))) then
+                row.money,row.moneyAt,row.moneyFromInventory = inv.money,A.Number(inv.time),true
+            end
         end
     end
     local rested = A.Read(ForeverRestedLedgerAPI and ForeverRestedLedgerAPI.Rows)

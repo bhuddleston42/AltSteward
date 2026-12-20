@@ -50,8 +50,7 @@ local function current()
     c.ruleset = A.CurrentRuleset() or c.ruleset
     local level=N(R(UnitLevel, "player"))
     if level and level>0 and (not c.level or level>=c.level) then c.level=level end
-    local money=N(R(GetMoney))
-    if money then c.money,c.moneyAt=money,A.Now() end
+    A.ObserveGold(c)
     c.zone = R(GetRealZoneText) or c.zone
     c.hearth = R(GetBindLocation) or c.hearth
     c.observedAt = A.Now()
@@ -370,6 +369,7 @@ events:SetScript("OnEvent",function(_,event,arg)
             end)
         end
         inWorld=true;raidReady=false;questReady=false;generation=generation+1
+        A.ObserveGold()
         retryTickets={}
         A.Schedule("spells");A.Schedule("talents")
         A.Schedule("basic");A.Schedule("bags");A.Schedule("gear");A.Schedule("reputation")
@@ -383,8 +383,7 @@ events:SetScript("OnEvent",function(_,event,arg)
         -- Learning a spell and immediately reloading can beat the debounce timer.
         local c=inWorld and A.db and A.db.characters[A.currentGUID]
         if c and R(UnitGUID,"player")==A.currentGUID and not R(InCombatLockdown) then
-            local money=N(R(GetMoney))
-            if money then c.money,c.moneyAt=money,A.Now() end
+            A.ObserveGold(c,true)
             A.CaptureProgress(c,pending.quests,false)
             recordAbilities(c,false)
             -- Talent data can disappear during teardown. Keep the verified
@@ -401,6 +400,14 @@ events:SetScript("OnEvent",function(_,event,arg)
         retryTickets={}
         pending.spells=nil;pending.talents=nil
         inWorld=false;bankOpen=false;mailOpen=false;craftOpen=false;bankReady=false;mailReady=false;generation=generation+1
+    elseif event=="PLAYER_MONEY" then
+        if inWorld then
+            -- Capture a genuine zero before logout can beat the delayed scan.
+            local c=A.db and A.db.characters[R(UnitGUID,"player")]
+            if R(InCombatLockdown) then c=nil end
+            A.ObserveGold(c)
+            A.Schedule("basic")
+        end
     elseif event=="PLAYER_REGEN_ENABLED" then A.Schedule("basic")
     elseif event=="QUEST_LOG_UPDATE" or event=="QUEST_ACCEPTED" or event=="QUEST_TURNED_IN" or event=="QUEST_REMOVED" then
         if inWorld then questReady=true;A.Schedule("quests") end
