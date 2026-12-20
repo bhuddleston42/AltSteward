@@ -130,12 +130,158 @@ local function stat(self,label,value,kind)
     self.stats[i]=line
 end
 
+-- Review in the existing detail pane. Keep the draft across bag refreshes
+-- for the same recipe, but never carry it to a different crafter.
+local function reviewOrder(p)
+    if p.editing or not p.key then return end
+    local mail=MailStewardOrderAPI
+    local amount=p.quantity:GetText()
+    local n=amount:match("^%d+$") and tonumber(amount)
+    local review,why
+    if p.done then
+        review=p.review
+    elseif mail and mail.ReviewCraftOrder and mail.PlaceCraftOrder then
+        review,why=mail.ReviewCraftOrder(p.guid,p.spell,n)
+    else
+        why="Enable or update Mail Steward to place orders."
+    end
+    local lines=review and review.lines or {}
+    -- Changing the amount or receiving new supplies needs a fresh opt-in.
+    if p.send:GetChecked() and not p.done then
+        local prior=p.review
+        if not review or not prior or prior.quantity~=n or #prior.lines~=#lines then
+            p.send:SetChecked(false)
+        else
+            for i,m in ipairs(lines) do
+                local old=prior.lines[i]
+                if old.itemID~=m.itemID or old.send~=m.send then p.send:SetChecked(false);break end
+            end
+        end
+    end
+    p.review=review
+    local pages=math.max(1,math.ceil(#lines/3))
+    p.page=math.min(p.page,pages)
+    p.previous:SetShown(p.page>1)
+    p.next:SetShown(p.page<pages)
+    p.heading:SetText(pages>1 and ("Materials  "..p.page.." / "..pages) or "Materials")
+    p.heading:SetShown(review~=nil and #lines>0)
+    local supply=review and review.sendCount>0 or false
+    if not supply then p.send:SetChecked(false) end
+    p.send:SetShown(supply)
+    if not p.done then p.place:SetLabel(review and "Place order" or "Retry") end
+    for i,line in ipairs(p.rows) do
+        local m=lines[(p.page-1)*3+i]
+        line.name:SetShown(m~=nil)
+        line.info:SetShown(m~=nil)
+        if m then
+            line.name:SetText(m.name.." × "..m.need)
+            local verb=p.send:GetChecked() and "Send " or "Can send "
+            line.info:SetText(("Covered %d  ·  %s%d"):format(math.min(m.need,m.have),verb,m.send))
+            tint(line.info,m.send>0 and "GOOD" or "LABEL")
+        end
+    end
+    if p.done then return end
+    local hint=why
+    if review then
+        if review.crafts==0 then hint="No crafting needed. The last bag or bank check showed enough finished items."
+        elseif review.manual then hint="Some materials need a manual check. Only listed items can be requested."
+        else
+            hint=(review.estimated and "Estimated at one item per craft. " or "").."Covered includes recorded stock and open orders."
+        end
+        if supply and p.send:GetChecked() then hint=hint.." Review and send at a mailbox." end
+    end
+    p.status:ClearAllPoints()
+    p.status:SetPoint("TOPLEFT",2,#lines==0 and -46 or -231)
+    p.status:SetText(hint or "")
+    tint(p.status,review and "LABEL" or "WARN")
+end
+
+local function orderPanel(self)
+    if self.orderPanel then return self.orderPanel end
+    local p=CreateFrame("Frame",nil,self.detailPanel)
+    self.orderPanel=p
+    p:Hide()
+    p:SetPoint("TOPLEFT",14,-65)
+    p:SetPoint("BOTTOMRIGHT",-14,12)
+    local function caption(value,y,style)
+        local f=text(p,"body",style or "LABEL")
+        f:SetPoint("TOPLEFT",2,-y);f:SetWidth(276);f:SetText(value)
+        return f
+    end
+    p.amount=caption("Items to order",7)
+    local ui=api()
+    local input=ui and ui.Input(p,{onChange=function() reviewOrder(p) end})
+        or CreateFrame("EditBox",nil,p,"InputBoxTemplate")
+    p.quantity=input
+    input:SetSize(72,28);input:SetPoint("TOPRIGHT",-4,0)
+    input:SetAutoFocus(false);input:SetNumeric(true);input:SetMaxLetters(3)
+    if not ui then input:SetScript("OnTextChanged",function() reviewOrder(p) end) end
+    input:SetScript("OnEnterPressed",function(b) b:ClearFocus();reviewOrder(p) end)
+    input:SetScript("OnEscapePressed",function(b) b:ClearFocus() end)
+    p.heading=caption("Materials",46,"TITLE")
+    p.previous=button(p,"‹",28,function() p.page=math.max(1,p.page-1);reviewOrder(p) end)
+    p.next=button(p,"›",28,function() p.page=p.page+1;reviewOrder(p) end)
+    p.previous:SetPoint("TOPRIGHT",-36,-38);p.next:SetPoint("TOPRIGHT",0,-38)
+    p.rows={}
+    for i=1,3 do
+        local y=72+(i-1)*42
+        local line={name=caption("",y,"VALUE"),info=caption("",y+17)}
+        line.name:SetWordWrap(false);line.info:SetWordWrap(false)
+        p.rows[i]=line
+    end
+    p.send=CreateFrame("CheckButton",nil,p,"UICheckButtonTemplate")
+    p.send:SetPoint("TOPLEFT",0,-200);p.send:SetSize(24,24)
+    local label=text(p.send,"body","VALUE")
+    label:SetPoint("LEFT",p.send,"RIGHT",2,0);label:SetText("Send materials from my bags")
+    p.send:SetHitRectInsets(0,-210,0,0)
+    p.send:SetScript("OnClick",function() reviewOrder(p) end)
+    p.status=caption("",231);p.status:SetWordWrap(true);p.status:SetHeight(78);p.status:SetJustifyV("TOP")
+    p.back=button(p,"Back",102,function()
+        p.key=false;p:Hide();self:Details(self.detail)
+    end)
+    p.back:SetPoint("BOTTOMLEFT")
+    p.place=button(p,"Place order",166,function()
+        local mail=MailStewardOrderAPI
+        if p.done then if mail and mail.ShowMyOrders then mail.ShowMyOrders() end;return end
+        if not p.review or not mail or not mail.PlaceCraftOrder then reviewOrder(p);return end
+        local send=p.send:GetChecked()==true
+        local ok,message=mail.PlaceCraftOrder(p.review,send)
+        if ok then
+            p.done=true
+            input:ClearFocus();input:Hide()
+            p.amount:SetText("Ordered  × "..p.review.quantity)
+            p.send:Disable()
+            p.place:SetLabel("My orders")
+            if send then message=message.." Open Fill orders at a mailbox to send materials." end
+        else
+            reviewOrder(p)
+        end
+        p.status:SetText(message);tint(p.status,ok and "GOOD" or "WARN")
+    end)
+    p.place:SetPoint("BOTTOMRIGHT")
+    return p
+end
+
+local function startOrder(self,row)
+    local p=orderPanel(self)
+    p.key,p.guid,p.spell=A.RowKey(row),row.character.guid,row.recipe.id
+    p.page,p.done,p.editing=1,false,true
+    p.send:Enable();p.send:SetChecked(false)
+    p.amount:SetText("Items to order")
+    p.quantity:Show();p.quantity:SetText("1")
+    p.editing=false
+    self:Details(row)
+end
+
 function V:Details(row)
     self.detail=row;self.stats={}
     for _,line in ipairs(self.statPool) do line.label:Hide();line.value:Hide();line.hit:Hide() end
     for _,icon in ipairs(self.gearPool) do icon:Hide() end
     self.browse:Hide();self.craft:Hide();self.hideCharacter:Hide();self.gearAdvice:Hide()
     self.detailTitle:SetWidth(278)
+    self.browse:SetLabel("Browse items");self.craft:SetLabel("Recipes")
+    local order=self.orderPanel
+    if order and (not row or order.key~=A.RowKey(row)) then order.key=false;order:Hide() end
     if not row then
         self.detailTitle:SetText("Your account, at a glance")
         self.detailSub:SetText("Choose a character or result")
@@ -228,6 +374,22 @@ function V:Details(row)
             self.tab="recipes";self.query=row.skill.name;self.search:SetText(self.query);self:SelectCharacter(c.guid)
         end)
     elseif row.kind=="recipe" then
+        if order and order.key and order.key==A.RowKey(row) then
+            self.detailSub:SetText("Order from "..c.name)
+            order:Show();reviewOrder(order)
+            return
+        end
+        if c.guid~=A.Read(UnitGUID,"player") then
+            self.craft:SetLabel("Order item")
+            self.craft:SetScript("OnClick",function() startOrder(self,row) end)
+            self.craft:Show()
+        end
+        local mail=MailStewardOrderAPI
+        if mail and mail.ShowMyOrders then
+            self.browse:SetLabel("My orders")
+            self.browse:SetScript("OnClick",mail.ShowMyOrders)
+            self.browse:Show()
+        end
         stat(self,"Profession",row.snapshot.name)
         stat(self,"Learned recipe",tostring(row.recipe.id))
         stat(self,"Cooldown",row.recipe.cooldownAt and A.Duration(row.recipe.cooldownAt-A.Now()) or "No recorded cooldown")
@@ -512,7 +674,10 @@ function V:Create()
         self:SetWindowFocus(true)
         self:Refresh()
     end)
-    f:SetScript("OnHide",function() f:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+    f:SetScript("OnHide",function()
+        f:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        if self.orderPanel then self.orderPanel.key=false;self.orderPanel:Hide() end
+    end)
     f:Hide()
     if p and p.On then p.On("StyleChanged",function()
         skin(f,true);skin(self.detailPanel)

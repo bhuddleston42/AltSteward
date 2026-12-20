@@ -252,9 +252,14 @@ local function recipes(c)
                     for _, reagent in ipairs(slot.reagents or {}) do
                         if N(reagent.itemID) then alternatives[#alternatives+1]=reagent.itemID end
                     end
-                    if #alternatives>0 then reagents[#reagents+1]={ids=alternatives,quantity=slot.quantityRequired or 1} end
+                    if #alternatives>0 and slot.required~=false and not slot.hiddenInCraftingForm
+                        and (not slot.reagentType or slot.reagentType==1) and (slot.quantityRequired or 1)>0 then
+                        reagents[#reagents+1]={ids=alternatives,quantity=slot.quantityRequired or 1}
+                    end
                 end
+                local schema=type(schematic)=="table" and schematic or {}
                 items[#items+1]={id=id,name=recipe.name,icon=recipe.icon,link=R(T.GetRecipeItemLink,id),
+                    outputItemID=N(schema.outputItemID),minYield=N(schema.quantityMin),
                     cooldownAt=N(cooldown) and cooldown>0 and A.Now()+cooldown or nil,reagents=reagents}
             end
             cursor=cursor+1

@@ -39,41 +39,77 @@ function A.ObserveGold(c, leaving)
     if panel and panel.UpdateDataText then panel.UpdateDataText("gold") end
 end
 
-local function tooltip(line, hint)
+-- Daylight's data text API forwards only the two strings. Inline colors also
+-- survive LibDataBroker displays that repaint the tooltip's default colors.
+local function tint(hex, text)
+    return "|cff" .. hex .. text .. "|r"
+end
+local heading, muted, gold = "66d9ff", "adb5c2", "ffd45c"
+
+local function character(c)
+    local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[c.class]
+    if not color then return c.name end
+    return tint(("%02x%02x%02x"):format(math.floor(color.r*255+.5), math.floor(color.g*255+.5), math.floor(color.b*255+.5)), c.name)
+end
+
+local function coins(amount, color)
+    local g, s, c = math.floor(amount / 10000), math.floor(amount / 100) % 100, amount % 100
+    -- Keep the lower denominations in columns without a column of zero gold.
+    local major = g > 0 and tint(color or gold, g.."g").."  " or ""
+    local minor = amount >= 100 and tint(color or "d1d9e5", (g > 0 and "%02ds" or "%ds"):format(s)).."  " or ""
+    return major .. minor .. tint(color or "efa374", (amount >= 100 and "%02dc" or "%dc"):format(c))
+end
+
+local function tooltip(line, text)
     local guid = A.Read(UnitGUID, "player")
     local current = guid and owner == guid and live
-    if current then
-        line("This character", A.Money(current))
-        local delta = current - start
-        line(delta < 0 and "Spent this session" or "Earned this session", A.Money(math.abs(delta)))
-    end
     local rows = A.RealmRoster(A.Characters())
-    if not rows then return hint("Waiting for character information.") end
     local total, known, missing, fallback = 0, 0, 0, false
-    local balances = {}
-    for _, c in ipairs(rows) do
-        local money = c.guid == guid and current or A.Number(c.money)
-        -- Only Alt Steward roster members belong in this total. A historical
-        -- identity in another addon is not a character enrollment.
+    local balances, player = {}, nil
+    for _, c in ipairs(rows or {}) do
+        -- Only Alt Steward roster members belong in this total.
         if A.db.characters[c.guid] then
-            balances[#balances+1] = {name=c.name, money=money, saved=c.moneyFromInventory and c.guid ~= guid}
+            local money = c.guid == guid and current or A.Number(c.money)
             if money then total, known = total + money, known + 1
             else missing = missing + 1 end
+            if c.guid == guid and current then
+                player = c
+            else
+                balances[#balances+1] = {character=c, money=money}
+            end
         end
     end
+    if current then
+        line(player and character(player).." "..tint(muted, "(you)") or "This character", coins(current))
+        local delta = current - start
+        local change = delta == 0 and tint(muted, "No change") or
+            (delta > 0 and "+" or "-")..coins(math.abs(delta), delta > 0 and "62e89a" or "ff867c")
+        line("This session", change)
+    end
+    if not rows then return text(tint(muted, "Waiting for character information.")) end
+    if known > 0 then
+        local label = missing > 0 and ("Recorded total ("..known.."/"..(known+missing)..")") or "Total (both factions)"
+        line(tint(gold, label), coins(total))
+    end
     table.sort(balances, function(a, b)
-        if a.money == b.money then return a.name < b.name end
+        if a.money == b.money then return a.character.name < b.character.name end
         return (a.money or -1) > (b.money or -1)
     end)
+    if #balances > 0 then
+        text(" ")
+        line(tint(heading, player and "Other characters" or "Character"), tint(heading, "Balance"))
+    end
     for _, b in ipairs(balances) do
-        line(b.name .. (b.saved and " *" or ""), b.money and A.Money(b.money) or "Log in to refresh")
-        fallback = fallback or b.saved
+        local c = b.character
+        local saved = c.moneyFromInventory and c.guid ~= guid
+        line(character(c) .. (saved and tint(muted, " *") or ""),
+            b.money and coins(b.money) or tint(muted, "Log in to refresh"))
+        fallback = fallback or saved
     end
-    if known > 0 then
-        line(missing > 0 and ("Recorded total ("..known.."/"..#balances..")") or "Total (both factions)", A.Money(total))
-    end
-    if fallback then hint("* Last saved Daylight balance") end
-    hint("Left-click for bags. Right-click for Alt Steward.")
+    if fallback then text(tint(muted, "* Last saved Daylight balance")) end
+    text(" ")
+    line(tint(muted, "Left-click"), "Open bags")
+    line(tint(muted, "Right-click"), "Open Alt Steward")
 end
 
 local function click(button)
@@ -92,7 +128,7 @@ function A.RegisterGold(me, lib)
         text=function() return nil, compact(live, DaylightUI) end,
         sample=compact(10000, DaylightUI),
         icon=function() return nil end, -- the text already includes its coin
-        tooltip=function(tip) tooltip(tip.Line, tip.Hint) end,
+        tooltip=function(tip) tooltip(tip.Line, tip.Text or tip.Hint) end,
         click=click,
     }) then panel=me end
     if lib then
@@ -103,7 +139,7 @@ function A.RegisterGold(me, lib)
             OnTooltipShow=function(tip)
                 if not tip.NumLines or tip:NumLines()==0 then tip:AddLine(title) end
                 tooltip(function(k,v)
-                    if tip.AddDoubleLine then tip:AddDoubleLine(k,v,1,1,1,1,.82,.28)
+                    if tip.AddDoubleLine then tip:AddDoubleLine(k,v,1,1,1,1,1,1)
                     else tip:AddLine(k.."  "..v) end
                 end, function(text) tip:AddLine(text,.8,.85,.9) end)
             end,

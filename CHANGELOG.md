@@ -1,3 +1,8 @@
+## 0.12.0
+
+- Read your gold balance, session change and realm total at a glance, with class colors for your other characters.
+- Select a recipe in Crafting to order the finished item from an alt through Mail Steward. You can also add a task to send materials from your bags.
+
 ## 0.11.0
 
 - Choose Alt Steward Gold for your balance, session change and realm total across both factions. Logging out no longer replaces a recorded balance with zero. Log in on each alt to refresh its balance. The roster tooltip shows class colors, levels and locations.

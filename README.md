@@ -27,6 +27,12 @@ Counts start enabled. Click **Tooltip counts** in Alt Steward or use `/as counts
 - In **TSM → Settings → Tooltip Settings → Inventory**, turn off **Full inventory** and **Simple inventory**.
 - In **Daylight → Bags → Bank and alts**, turn off **Item counts on tooltips**.
 
+## Order a craft
+
+Open **Crafting**, search for a recipe such as Linen Bag and select the character who knows it. Choose **Order item**, enter the number of finished items and review the materials. **Send materials from my bags** adds a task for you to supply what you can. Choose **Place order** to save the request.
+
+Orders use Mail Steward on both characters. **Fill orders** at a mailbox prepares the attachments for your review. You still click **Send**. The crafter can also see the request in Profession Steward under **Help alts**.
+
 ## Search and browse
 
 - Search bags, bank slots, mailbox attachments and equipped items across recorded characters.
