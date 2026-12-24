@@ -53,6 +53,22 @@ setup(equipped(5,old))
 local u=offers(robe)[1]
 check(u and u.slot==5 and u.guid==guid and u.itemLink==robe.link and u.previousLink==old.link and u.signature,"named occupied slot")
 check(offers(robe)[1].signature==u.signature,"stable across rescans")
+do
+    local better=define(401,"INVTYPE_ROBE",1,{[int]=6})
+    c.bags.items={{id=better.id,link=better.link}}
+    check(#offers(robe)==0,"stronger wearable armor already in bags")
+    better.level=40
+    check(#offers(robe)==1,"unwearable armor does not fill slot")
+    better.level=1
+    better.loading=true
+    check(#offers(robe)==1,"unknown carried stats do not imply superiority")
+    better.loading=nil
+    robe.lines={"Equip: Restore mana."}
+    check(#offers(robe)==1,"carried comparison respects unique effects")
+    robe.lines={}
+    c.bags.items={}
+    check(#offers(robe)==1,"bag alternatives recomputed per scan")
+end
 robe.stats={[int]=1,[stam]=7}
 check(#offers(robe)==0,"withhold tradeoffs without a score")
 robe.stats={[int]=4};c.gear.complete=nil

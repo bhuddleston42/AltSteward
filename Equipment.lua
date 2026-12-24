@@ -204,7 +204,8 @@ function A.EquipmentUpgradeRecipients()
             for k in pairs(gear.profile and gear.profile.trained or {}) do r.trained[k]=true end
             for _,place in ipairs({"bags","bank","mail"}) do
                 local inventory=A.Inventory(c,place)
-                if not inventory or not N(inventory.at) then r.ownershipKnown=false end
+                if not inventory or not N(inventory.at) then r.ownershipKnown=false
+                elseif place=="bags" then r.carried=inventory.items end
                 for _,v in ipairs(inventory and inventory.items or {}) do if v.id then r.owned[v.id]=true end end
             end
             out[#out+1]=r
@@ -299,9 +300,9 @@ local function withinLimit(r,f,slot)
     return true
 end
 
-local function canEquip(r,f)
+local function canEquip(r,f,alreadyCarried)
     local c=r.character
-    if f.level>c.level or f.restricted or r.owned[f.id] then return false end
+    if f.level>c.level or f.restricted or (not alreadyCarried and r.owned[f.id]) then return false end
     if f.classes then
         local found=false
         for name in f.classes:gmatch("[^,]+") do
@@ -424,6 +425,35 @@ local function compare(f,old,other,c,pool,slot)
     if not old and f.effects and (f.loc=="INVTYPE_TRINKET" or f.loc=="INVTYPE_RELIC") then return 1,"Fills empty slot" end
 end
 
+-- Compare a proposed single-slot armor upgrade with wearable alternatives
+-- still in the recipient's bags. Never substitute a bag item into the worn
+-- snapshot. Hands, rings and trinkets need a joint loadout comparison.
+local function betterInBags(r,f,old,pool,slot)
+    if not r.carried or f.classID~=4 or slot>=16 or #slots[f.loc]~=1 then return false end
+    if not r.carriedBySlot then
+        local index={}
+        for _,v in ipairs(r.carried) do
+            if type(v.link)=="string" then
+                local id,_,_,loc=R(C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant,v.link)
+                local group=slots[loc]
+                if id==v.id and group and #group==1 then
+                    local key=group[1]
+                    index[key]=index[key] or {}
+                    index[key][v.link]=true
+                end
+            end
+        end
+        r.carriedBySlot=index
+    end
+    for link in pairs(r.carriedBySlot[slot] or {}) do
+        local held=facts(link,pool.facts)
+        if held and held.classID==4 and not held.uniqueKey and canEquip(r,held,true)
+            and compare(held,f,nil,r.character,pool,slot)
+            and compare(held,old,nil,r.character,pool,slot) then return true end
+    end
+    return false
+end
+
 function A.EquipmentUpgradeSlots(item, pool)
     local link=type(item)=="table" and item.link or item
     pool=pool or A.EquipmentUpgradeRecipients()
@@ -448,7 +478,7 @@ function A.EquipmentUpgradeSlots(item, pool)
                     (slot~=17 or f.classID~=2 or r.trained[674] or old and old.classID==2)
                 if eligible then
                     local gain,reason=compare(f,old,other,c,pool,slot)
-                    if gain then
+                    if gain and not betterInBags(r,f,old,pool,slot) then
                         local previous=old and old.link
                         out[#out+1]={kind="equipment",guid=c.guid,name=c.name,slot=slot,slotName=slotNames[slot],
                             at=c.gear.at,itemID=f.id,itemLink=link,previousLink=previous,level=c.level,gain=gain,

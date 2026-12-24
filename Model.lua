@@ -1,5 +1,5 @@
 local _, A = ...
-A.VERSION = "0.12.0"
+A.VERSION = "0.12.1"
 
 function A.Number(value)
     if issecretvalue and issecretvalue(value) then return end
