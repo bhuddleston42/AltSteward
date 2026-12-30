@@ -79,6 +79,10 @@ Your character roster picks up **Daylight** controls and colors or **ForeverForg
 
 Report reproducible problems through this repository's Issues tab. Include the addon version, client version and relevant error text.
 
+## Report an issue
+
+[Report an issue on GitHub](https://github.com/bhuddleston42/AltSteward/issues). Include your addon version, what you did, and what happened. Remove personal details from screenshots and error messages.
+
 ## Other addons worth trying
 
 I've used Thaoky's [Altoholic](https://www.curseforge.com/wow/addons/altoholic) in the past. If you're exploring other ways to manage your alts, it's well worth a look.
